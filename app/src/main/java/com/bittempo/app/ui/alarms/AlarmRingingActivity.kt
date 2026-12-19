@@ -52,7 +52,7 @@ import com.bittempo.app.domain.timer.TimerEngineMath
 import com.bittempo.app.system.AlarmRingingService
 import com.bittempo.app.ui.components.TimerConflictDialog
 import com.bittempo.app.ui.theme.BitTempoTheme
-import com.bittempo.app.ui.theme.PhaseColors
+import com.bittempo.app.ui.theme.BrandColors
 import java.time.LocalDate
 import java.time.format.TextStyle
 import java.util.Locale
@@ -80,7 +80,10 @@ class AlarmRingingActivity : ComponentActivity() {
                 }
             }
 
-            BitTempoTheme(themeMode = settings?.themeMode ?: com.bittempo.app.domain.model.ThemeMode.DARK) {
+            BitTempoTheme(
+                themeMode = settings?.themeMode ?: com.bittempo.app.domain.model.ThemeMode.DARK,
+                forceDarkStatusBarIcons = false,
+            ) {
                 RingingScreenContent(
                     alarms = activeAlarms,
                     muted = mutedByVolumeKey.value,
@@ -193,7 +196,7 @@ private fun RingingScreenContent(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF0F172A))
+            .background(Color(0xFF1C1714))
             .safeDrawingPadding(),
     ) {
         Column(
@@ -255,7 +258,7 @@ private fun RingingAlarmCard(
             .then(
                 if (compact) {
                     Modifier
-                        .background(Color(0xFF1E293B), RoundedCornerShape(20.dp))
+                        .background(Color(0xFF2A231E), RoundedCornerShape(24.dp))
                         .padding(20.dp)
                 } else {
                     Modifier.padding(top = 24.dp)
@@ -303,8 +306,8 @@ private fun RingingAlarmCard(
             Spacer(Modifier.height(24.dp))
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(18.dp),
-                color = Color(0xFF1E293B),
+                shape = RoundedCornerShape(22.dp),
+                color = Color(0xFF2A231E),
             ) {
                 Column(
                     modifier = Modifier
@@ -320,13 +323,13 @@ private fun RingingAlarmCard(
                     )
                     Text(
                         text = "动作 ${TimerEngineMath.formatDurationChinese(preset.workSec.toLong())} / 休息 ${TimerEngineMath.formatDurationChinese(preset.restSec.toLong())} / ${preset.sets} 组",
-                        color = Color(0xFFCBD5E1),
+                        color = Color(0xFFD6CFC7),
                         style = MaterialTheme.typography.bodyLarge,
                         textAlign = TextAlign.Center,
                     )
                     Text(
                         text = "预计 ${TimerEngineMath.formatDurationChinese(preset.totalDurationSec)}（${TimerEngineMath.formatClock(preset.totalDurationSec)}）",
-                        color = Color(0xFF4ADE80),
+                        color = Color(0xFFFF8F5C),
                         style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
                     )
                 }
@@ -337,9 +340,9 @@ private fun RingingAlarmCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(58.dp),
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(24.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = PhaseColors.WorkBg,
+                    containerColor = BrandColors.Orange,
                     contentColor = Color.White,
                 ),
             ) {

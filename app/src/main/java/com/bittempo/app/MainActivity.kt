@@ -18,12 +18,17 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -207,35 +212,55 @@ private fun BitTempoRoot(
         when (currentScreen) {
             Screen.MainTabs -> {
                 Scaffold(
+                    containerColor = MaterialTheme.colorScheme.background,
                     bottomBar = {
-                        NavigationBar {
-                            NavigationBarItem(
-                                selected = selectedTab == BottomTab.ALARMS,
-                                onClick = {
-                                    selectedTab = BottomTab.ALARMS
-                                    scope.launch { app.settingsRepository.setLastTab(BottomTab.ALARMS) }
-                                },
-                                icon = { Icon(Icons.Default.Alarm, contentDescription = "周期闹钟") },
-                                label = { Text(BottomTab.ALARMS.label) },
+                        Column {
+                            HorizontalDivider(
+                                thickness = 0.8.dp,
+                                color = MaterialTheme.colorScheme.outlineVariant,
                             )
-                            NavigationBarItem(
-                                selected = selectedTab == BottomTab.TIMERS,
-                                onClick = {
-                                    selectedTab = BottomTab.TIMERS
-                                    scope.launch { app.settingsRepository.setLastTab(BottomTab.TIMERS) }
-                                },
-                                icon = { Icon(Icons.Default.Timer, contentDescription = "间歇计时") },
-                                label = { Text(BottomTab.TIMERS.label) },
-                            )
-                            NavigationBarItem(
-                                selected = selectedTab == BottomTab.SETTINGS,
-                                onClick = {
-                                    selectedTab = BottomTab.SETTINGS
-                                    scope.launch { app.settingsRepository.setLastTab(BottomTab.SETTINGS) }
-                                },
-                                icon = { Icon(Icons.Default.Settings, contentDescription = "设置") },
-                                label = { Text(BottomTab.SETTINGS.label) },
-                            )
+                            NavigationBar(
+                                containerColor = MaterialTheme.colorScheme.surface,
+                                tonalElevation = 0.dp,
+                            ) {
+                                val navItemColors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = MaterialTheme.colorScheme.primary,
+                                    selectedTextColor = MaterialTheme.colorScheme.primary,
+                                    indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                NavigationBarItem(
+                                    selected = selectedTab == BottomTab.ALARMS,
+                                    onClick = {
+                                        selectedTab = BottomTab.ALARMS
+                                        scope.launch { app.settingsRepository.setLastTab(BottomTab.ALARMS) }
+                                    },
+                                    icon = { Icon(Icons.Default.Alarm, contentDescription = "周期闹钟") },
+                                    label = { Text(BottomTab.ALARMS.label) },
+                                    colors = navItemColors,
+                                )
+                                NavigationBarItem(
+                                    selected = selectedTab == BottomTab.TIMERS,
+                                    onClick = {
+                                        selectedTab = BottomTab.TIMERS
+                                        scope.launch { app.settingsRepository.setLastTab(BottomTab.TIMERS) }
+                                    },
+                                    icon = { Icon(Icons.Default.Timer, contentDescription = "间歇计时") },
+                                    label = { Text(BottomTab.TIMERS.label) },
+                                    colors = navItemColors,
+                                )
+                                NavigationBarItem(
+                                    selected = selectedTab == BottomTab.SETTINGS,
+                                    onClick = {
+                                        selectedTab = BottomTab.SETTINGS
+                                        scope.launch { app.settingsRepository.setLastTab(BottomTab.SETTINGS) }
+                                    },
+                                    icon = { Icon(Icons.Default.Settings, contentDescription = "设置") },
+                                    label = { Text(BottomTab.SETTINGS.label) },
+                                    colors = navItemColors,
+                                )
+                            }
                         }
                     },
                 ) { innerPadding ->
