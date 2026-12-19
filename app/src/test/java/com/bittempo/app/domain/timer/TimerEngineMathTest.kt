@@ -1,0 +1,197 @@
+package com.bittempo.app.domain.timer
+
+import com.bittempo.app.domain.model.TimerCue
+import com.bittempo.app.domain.model.TimerPhase
+import com.bittempo.app.domain.model.TimerRunSnapshot
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class TimerEngineMathTest {
+
+    private fun barHangSnapshot(
+        prepareSec: Int = 5,
+        workSec: Int = 30,
+        restSec: Int = 60,
+        sets: Int = 5,
+    ) = TimerRunSnapshot(
+        presetId = 1,
+        presetName = "吊单杠·基础训练",
+        sourceAlarmId = null,
+        prepareSec = prepareSec,
+        workSec = workSec,
+        restSec = restSec,
+        sets = sets,
+        soundEnabled = true,
+        vibrationEnabled = true,
+        countdownEnabled = true,
+        keepScreenOn = true,
+    )
+
+    @Test
+    fun tt02_tt03_tt04_tt16_fullBarHangCycleMatchesPrdExactly() {
+        val snap = barHangSnapshot()
+        assertEquals(150L, snap.totalWorkSec)
+        assertEquals(240L, snap.totalRestSec)
+        assertEquals(395L, snap.totalDurationSec)
+        assertEquals("06:35", TimerEngineMath.formatClock(snap.totalDurationSec))
+
+        var t = 10_000L
+        var step = TimerEngineMath.start(snap, nowElapsedMs = t, nowWallMs = 1_000_000L)
+        assertEquals(TimerPhase.PREPARE, step.state.phase)
+        assertEquals(TimerCue.PREPARE_START, step.cue)
+
+        var workTransitions = 0
+        var restTransitions = 0
+        var finishedCount = 0
+
+        // Tick every 250ms through entire 395s workout
+        for (elapsed in 1..400 * 4) {
+            t += 250L
+            step = TimerEngineMath.tick(step.state, t)
+            if (step.phaseChanged) {
+                when (step.state.phase) {
+                    TimerPhase.WORK -> workTransitions++
+                    TimerPhase.REST -> restTransitions++
+                    TimerPhase.FINISHED -> finishedCount++
+                    else -> {}
+                }
+            }
+            // Check exact PRD example: Set 2/5 WORK at 00:27 remaining -> total remaining 04:57 (297s)
+            if (step.state.phase == TimerPhase.WORK &&
+                step.state.currentSet == 2 &&
+                TimerEngineMath.displaySeconds(step.state.remainingMs) == 27 &&
+                step.state.remainingMs == 27_000L
+            ) {
+                val totalRemSec = TimerEngineMath.displaySeconds(TimerEngineMath.totalRemainingMs(step.state))
+                assertEquals("04:57", TimerEngineMath.formatClock(totalRemSec.toLong()))
+            }
+        }
+
+        assertEquals(5, workTransitions)
+        assertEquals(4, restTransitions)
+        assertEquals(1, finishedCount)
+        assertEquals(TimerPhase.FINISHED, step.state.phase)
+        assertEquals(5, step.state.completedSets)
+        assertEquals(0L, TimerEngineMath.totalRemainingMs(step.state))
+    }
+
+    @Test
+    fun tt05_prepareZeroStartsDirectlyInWork() {
+        val snap = barHangSnapshot(prepareSec = 0)
+        val start = TimerEngineMath.start(snap, nowElapsedMs = 0L, nowWallMs = 0L)
+        assertEquals(TimerPhase.WORK, start.state.phase)
+        assertEquals(1, start.state.currentSet)
+        assertEquals(TimerCue.WORK_START, start.cue)
+    }
+
+    @Test
+    fun tt06_restZeroTransitionsDirectlyBetweenWorkSets() {
+        val snap = barHangSnapshot(prepareSec = 0, workSec = 10, restSec = 0, sets = 3)
+        var step = TimerEngineMath.start(snap, nowElapsedMs = 0L, nowWallMs = 0L)
+        step = TimerEngineMath.tick(step.state, 10_000L)
+        assertEquals(TimerPhase.WORK, step.state.phase)
+        assertEquals(2, step.state.currentSet)
+        assertEquals(1, step.state.completedSets)
+        assertEquals(TimerCue.WORK_START, step.cue)
+
+        step = TimerEngineMath.tick(step.state, 30_000L)
+        assertEquals(TimerPhase.FINISHED, step.state.phase)
+        assertEquals(3, step.state.completedSets)
+        assertEquals(TimerCue.FINISHED, step.cue)
+    }
+
+    @Test
+    fun tt07_singleSetFinishesDirectlyWithoutRest() {
+        val snap = barHangSnapshot(prepareSec = 0, workSec = 10, restSec = 60, sets = 1)
+        assertEquals(10L, snap.totalDurationSec)
+        assertEquals(0L, snap.totalRestSec)
+        var step = TimerEngineMath.start(snap, nowElapsedMs = 0L, nowWallMs = 0L)
+        step = TimerEngineMath.tick(step.state, 10_000L)
+        assertEquals(TimerPhase.FINISHED, step.state.phase)
+        assertEquals(TimerCue.FINISHED, step.cue)
+    }
+
+    @Test
+    fun tt08_tt09_countdown321AndNoOverlapOnShortPhase() {
+        val snap = barHangSnapshot(prepareSec = 5, workSec = 3, restSec = 2, sets = 2)
+        var step = TimerEngineMath.start(snap, nowElapsedMs = 0L, nowWallMs = 0L)
+        assertEquals(TimerCue.PREPARE_START, step.cue)
+
+        // At 1s (4s left): no cue
+        step = TimerEngineMath.tick(step.state, 1_000L)
+        assertNull(step.cue)
+        // At 2s (3s left): countdown 3
+        step = TimerEngineMath.tick(step.state, 2_000L)
+        assertEquals(TimerCue.COUNTDOWN_TICK, step.cue)
+        // At 2.5s (still 3s display): no duplicate cue
+        step = TimerEngineMath.tick(step.state, 2_500L)
+        assertNull(step.cue)
+        // At 3s (2s left): countdown 2
+        step = TimerEngineMath.tick(step.state, 3_000L)
+        assertEquals(TimerCue.COUNTDOWN_TICK, step.cue)
+        // At 4s (1s left): countdown 1
+        step = TimerEngineMath.tick(step.state, 4_000L)
+        assertEquals(TimerCue.COUNTDOWN_TICK, step.cue)
+
+        // At 5s: enters 3s WORK -> WORK_START takes priority, NO duplicate 3s countdown tick
+        step = TimerEngineMath.tick(step.state, 5_000L)
+        assertEquals(TimerPhase.WORK, step.state.phase)
+        assertEquals(TimerCue.WORK_START, step.cue)
+        // At 5.2s (still 3s display): suppressed because 3s was masked on phase start
+        step = TimerEngineMath.tick(step.state, 5_200L)
+        assertNull(step.cue)
+        // At 6s (2s left): countdown 2
+        step = TimerEngineMath.tick(step.state, 6_000L)
+        assertEquals(TimerCue.COUNTDOWN_TICK, step.cue)
+        // At 7s (1s left): countdown 1
+        step = TimerEngineMath.tick(step.state, 7_000L)
+        assertEquals(TimerCue.COUNTDOWN_TICK, step.cue)
+        // At 8s: enters 2s REST -> REST_START
+        step = TimerEngineMath.tick(step.state, 8_000L)
+        assertEquals(TimerPhase.REST, step.state.phase)
+        assertEquals(TimerCue.REST_START, step.cue)
+    }
+
+    @Test
+    fun tt10_tt11_pauseAndResumePreservesRemainingAndDoesNotReplayCountdown() {
+        val snap = barHangSnapshot(prepareSec = 5, workSec = 10, restSec = 0, sets = 1)
+        var step = TimerEngineMath.start(snap, nowElapsedMs = 0L, nowWallMs = 0L)
+        // Trigger 3s countdown at t = 2000ms
+        step = TimerEngineMath.tick(step.state, 2_000L)
+        assertEquals(TimerCue.COUNTDOWN_TICK, step.cue)
+
+        // Pause at t = 2400ms (2600ms remaining -> still displays 3s)
+        step = TimerEngineMath.pause(step.state, 2_400L)
+        assertEquals(TimerPhase.PAUSED, step.state.phase)
+        assertEquals(TimerPhase.PREPARE, step.state.pausedFromPhase)
+        assertEquals(2_600L, step.state.remainingMs)
+
+        // Wait 30s while paused -> remaining must not change
+        val pausedTick = TimerEngineMath.tick(step.state, 32_400L)
+        assertEquals(2_600L, pausedTick.state.remainingMs)
+
+        // Resume at t = 32_400ms -> restores PREPARE, does NOT replay 3s cue at t = 32_500ms
+        step = TimerEngineMath.resume(pausedTick.state, 32_400L)
+        assertEquals(TimerPhase.PREPARE, step.state.phase)
+        step = TimerEngineMath.tick(step.state, 32_500L)
+        assertNull(step.cue)
+
+        // At t = 33_000ms (2000ms left) -> plays 2s countdown cue normally
+        step = TimerEngineMath.tick(step.state, 33_000L)
+        assertEquals(TimerCue.COUNTDOWN_TICK, step.cue)
+    }
+
+    @Test
+    fun tt14_lagCatchUpRecoversAccuratePhaseWithoutReplayingStaleCues() {
+        val snap = barHangSnapshot(prepareSec = 5, workSec = 30, restSec = 60, sets = 5)
+        val start = TimerEngineMath.start(snap, nowElapsedMs = 0L, nowWallMs = 0L)
+        // Simulate background jump directly to t = 100s (5s prep + 30s work1 + 60s rest1 = 95s -> 5s into work2)
+        val recovered = TimerEngineMath.tick(start.state, 100_000L)
+        assertEquals(TimerPhase.WORK, recovered.state.phase)
+        assertEquals(2, recovered.state.currentSet)
+        assertEquals(1, recovered.state.completedSets)
+        assertEquals(25_000L, recovered.state.remainingMs)
+        assertEquals(TimerCue.WORK_START, recovered.cue)
+    }
+}
