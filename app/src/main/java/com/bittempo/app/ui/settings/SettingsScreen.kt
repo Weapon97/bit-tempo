@@ -7,12 +7,12 @@ import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -27,18 +28,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -51,6 +48,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.bittempo.app.BuildConfig
 import com.bittempo.app.R
 import com.bittempo.app.data.prefs.AppSettings
@@ -59,8 +57,9 @@ import com.bittempo.app.domain.model.ThemeMode
 import com.bittempo.app.system.PermissionHealth
 import com.bittempo.app.system.PermissionStatusChecker
 import com.bittempo.app.ui.alarms.resolveRingtoneTitle
+import com.bittempo.app.ui.components.TickCard
+import com.bittempo.app.ui.components.TickSwitch
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
     settings: AppSettings,
@@ -104,24 +103,24 @@ fun SettingsScreen(
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                    titleContentColor = MaterialTheme.colorScheme.onBackground,
-                ),
-                title = { Text("设置", fontWeight = FontWeight.Bold) },
-            )
-        },
     ) { innerPadding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
+                .statusBarsPadding()
+                .padding(bottom = innerPadding.calculateBottomPadding())
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+                .padding(horizontal = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            Text(
+                text = "设置",
+                fontSize = 26.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onBackground,
+                modifier = Modifier.padding(start = 2.dp, top = 16.dp, bottom = 2.dp),
+            )
+
             // 1. General
             SettingsGroupCard("通用") {
                 ClickableSettingRow(
@@ -129,22 +128,17 @@ fun SettingsScreen(
                     value = settings.themeMode.label,
                     onClick = { showThemeDialog = true },
                 )
-                HorizontalDivider()
+                SettingsHairline()
                 SwitchSettingRow(
                     title = "使用 24 小时制",
-                    subtitle = "关闭后按上午/下午 12 小时制显示",
+                    subtitle = "关闭后按 12 小时制显示",
                     checked = settings.use24Hour,
                     onCheckedChange = onUse24HourChange,
-                )
-                HorizontalDivider()
-                StaticSettingRow(
-                    title = "启动页面",
-                    subtitle = "默认记住上次使用的一级页面（首次启动进入周期闹钟）",
                 )
             }
 
             // 2. Alarm defaults
-            SettingsGroupCard("周期闹钟默认配置（仅影响新建闹钟）") {
+            SettingsGroupCard("周期闹钟默认配置") {
                 ClickableSettingRow(
                     title = "默认闹钟铃声",
                     value = ringtoneTitle,
@@ -161,21 +155,21 @@ fun SettingsScreen(
                         runCatching { ringtoneLauncher.launch(intent) }
                     },
                 )
-                HorizontalDivider()
+                SettingsHairline()
                 SwitchSettingRow(
                     title = "默认开启震动",
-                    subtitle = "新建周期闹钟时默认开启震动",
+                    subtitle = "仅影响之后新建的闹钟",
                     checked = settings.defaultAlarmVibration,
                     onCheckedChange = onDefaultAlarmVibrationChange,
                 )
-                HorizontalDivider()
+                SettingsHairline()
                 SwitchSettingRow(
                     title = "默认开启稍后提醒（10 分钟）",
-                    subtitle = "响铃时提供 10 分钟后再次提醒按钮",
+                    subtitle = "响铃时提供稍后再提醒选项",
                     checked = settings.defaultSnoozeMinutes > 0,
                     onCheckedChange = { onDefaultSnoozeMinutesChange(if (it) 10 else 0) },
                 )
-                HorizontalDivider()
+                SettingsHairline()
                 ClickableSettingRow(
                     title = "超时自动停止响铃",
                     value = "${settings.alarmAutoStopMinutes} 分钟",
@@ -190,39 +184,39 @@ fun SettingsScreen(
                     value = "${settings.defaultPrepareSec} 秒",
                     onClick = { showPrepareDialog = true },
                 )
-                HorizontalDivider()
-                SwitchSettingRow(
-                    title = "默认开启声音提示",
-                    subtitle = "阶段切换时播放高区分度提示音",
-                    checked = settings.defaultTimerSound,
-                    onCheckedChange = onDefaultTimerSoundChange,
-                )
-                HorizontalDivider()
-                SwitchSettingRow(
-                    title = "默认开启最后 3 秒倒数",
-                    subtitle = "剩余 3、2、1 秒发出短提示",
-                    checked = settings.defaultTimerCountdown,
-                    onCheckedChange = onDefaultTimerCountdownChange,
-                )
-                HorizontalDivider()
-                SwitchSettingRow(
-                    title = "默认开启震动提示",
-                    subtitle = "动作、休息、完成使用不同震动模式",
-                    checked = settings.defaultTimerVibration,
-                    onCheckedChange = onDefaultTimerVibrationChange,
-                )
-                HorizontalDivider()
-                SwitchSettingRow(
-                    title = "默认开启屏幕常亮",
-                    subtitle = "前台运行时保持屏幕常亮",
-                    checked = settings.defaultKeepScreenOn,
-                    onCheckedChange = onDefaultKeepScreenOnChange,
-                )
-                HorizontalDivider()
+                SettingsHairline()
                 ClickableSettingRow(
                     title = "提示音与背景音乐策略",
                     value = settings.audioFocusMode.label,
                     onClick = { showAudioFocusDialog = true },
+                )
+                SettingsHairline()
+                SwitchSettingRow(
+                    title = "默认声音提示",
+                    subtitle = "阶段切换播放高区分度提示音",
+                    checked = settings.defaultTimerSound,
+                    onCheckedChange = onDefaultTimerSoundChange,
+                )
+                SettingsHairline()
+                SwitchSettingRow(
+                    title = "默认最后 3 秒倒数",
+                    subtitle = "剩余 3、2、1 秒发出短提示",
+                    checked = settings.defaultTimerCountdown,
+                    onCheckedChange = onDefaultTimerCountdownChange,
+                )
+                SettingsHairline()
+                SwitchSettingRow(
+                    title = "默认震动提示",
+                    subtitle = "不同阶段采用不同震动波形",
+                    checked = settings.defaultTimerVibration,
+                    onCheckedChange = onDefaultTimerVibrationChange,
+                )
+                SettingsHairline()
+                SwitchSettingRow(
+                    title = "默认屏幕常亮",
+                    subtitle = "前台运行计时时保持亮屏",
+                    checked = settings.defaultKeepScreenOn,
+                    onCheckedChange = onDefaultKeepScreenOnChange,
                 )
             }
 
@@ -230,41 +224,41 @@ fun SettingsScreen(
             SettingsGroupCard("权限与运行保障") {
                 PermissionRow(
                     title = "通知权限",
-                    subtitle = "用于锁屏闹钟提醒与后台计时进度通知",
+                    subtitle = "用于锁屏闹钟与后台计时进度",
                     granted = permissionHealth.notificationsEnabled,
                     onClick = { PermissionStatusChecker.openNotificationSettings(context) },
                 )
-                HorizontalDivider()
+                SettingsHairline()
                 PermissionRow(
                     title = "精确闹钟权限",
-                    subtitle = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) "保障按指定分钟精准响铃" else "Android 11 原生支持精确调度",
+                    subtitle = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) "保障按指定时刻精准响铃" else "Android 11 原生支持精确调度",
                     granted = permissionHealth.canScheduleExactAlarms,
                     onClick = { PermissionStatusChecker.openExactAlarmSettings(context) },
                 )
-                HorizontalDivider()
+                SettingsHairline()
                 PermissionRow(
                     title = "锁屏全屏提醒",
-                    subtitle = "息屏或锁屏时直接亮屏展示响铃页面",
+                    subtitle = "息屏或锁屏时亮屏展示响铃页",
                     granted = permissionHealth.canUseFullScreenIntent,
                     onClick = { PermissionStatusChecker.openFullScreenIntentSettings(context) },
                 )
-                HorizontalDivider()
+                SettingsHairline()
                 PermissionRow(
                     title = "忽略电池优化",
-                    subtitle = "避免系统休眠或国产 ROM 杀后台导致提醒延迟",
+                    subtitle = "减少系统休眠导致的提醒延迟",
                     granted = permissionHealth.ignoringBatteryOptimizations,
                     onClick = { PermissionStatusChecker.openBatteryOptimizationSettings(context) },
                 )
-                HorizontalDivider()
+                SettingsHairline()
                 ClickableSettingRow(
-                    title = "应用系统详情（自启动/锁屏显示）",
+                    title = "应用系统详情（自启动/锁屏）",
                     value = "前往检查",
                     onClick = { PermissionStatusChecker.openAppDetails(context) },
                 )
             }
 
             // 5. About
-            SettingsGroupCard("关于应用") {
+            SettingsGroupCard("关于") {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -272,16 +266,15 @@ fun SettingsScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Surface(
-                        modifier = Modifier.size(52.dp),
-                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.size(50.dp),
+                        shape = RoundedCornerShape(15.dp),
                         color = MaterialTheme.colorScheme.background,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Image(
                                 painter = painterResource(id = R.drawable.ic_bittempo_logo),
                                 contentDescription = "BitTempo Logo",
-                                modifier = Modifier.size(38.dp),
+                                modifier = Modifier.size(36.dp),
                             )
                         }
                     }
@@ -293,7 +286,7 @@ fun SettingsScreen(
                         )
                         Spacer(Modifier.height(2.dp))
                         Text(
-                            text = "纯本地离线运行，无须登录，不申请网络与无关隐私权限，所有配置仅保存在本机。",
+                            text = "纯本地离线运行，无须登录，不申请网络与无关权限。",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -301,7 +294,7 @@ fun SettingsScreen(
                 }
             }
 
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(20.dp))
         }
     }
 
@@ -354,7 +347,7 @@ fun SettingsScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
+                                .clip(RoundedCornerShape(12.dp))
                                 .clickable {
                                     onAudioFocusModeChange(mode)
                                     showAudioFocusDialog = false
@@ -389,30 +382,27 @@ fun SettingsScreen(
 }
 
 @Composable
+private fun SettingsHairline() {
+    HorizontalDivider(
+        thickness = 0.5.dp,
+        color = MaterialTheme.colorScheme.outlineVariant,
+    )
+}
+
+@Composable
 private fun SettingsGroupCard(
     title: String,
     content: @Composable () -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
         Text(
             text = title,
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(horizontal = 4.dp),
+            style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 6.dp),
         )
-        Surface(
-            shape = RoundedCornerShape(22.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 0.dp,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
-            ) {
-                content()
-            }
+        TickCard(contentPadding = PaddingValues(horizontal = 18.dp, vertical = 4.dp)) {
+            content()
         }
     }
 }
@@ -427,19 +417,19 @@ private fun SwitchSettingRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 10.dp),
+            .padding(vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+        Column(modifier = Modifier.weight(1f).padding(end = 14.dp)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)
             Text(
                 text = subtitle,
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        TickSwitch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 
@@ -454,7 +444,7 @@ private fun ClickableSettingRow(
             .fillMaxWidth()
             .clip(RoundedCornerShape(8.dp))
             .clickable(onClick = onClick)
-            .padding(vertical = 12.dp),
+            .padding(vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
@@ -465,24 +455,12 @@ private fun ClickableSettingRow(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Icon(Icons.Default.ChevronRight, contentDescription = null)
+            Icon(
+                Icons.Default.ChevronRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+            )
         }
-    }
-}
-
-@Composable
-private fun StaticSettingRow(title: String, subtitle: String) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 10.dp),
-    ) {
-        Text(title, style = MaterialTheme.typography.bodyLarge)
-        Text(
-            text = subtitle,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
     }
 }
 
@@ -498,7 +476,7 @@ private fun PermissionRow(
             .fillMaxWidth()
             .clip(RoundedCornerShape(8.dp))
             .clickable(onClick = onClick)
-            .padding(vertical = 12.dp),
+            .padding(vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
@@ -506,7 +484,7 @@ private fun PermissionRow(
             Text(title, style = MaterialTheme.typography.bodyLarge)
             Text(
                 text = subtitle,
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
@@ -517,7 +495,11 @@ private fun PermissionRow(
                 fontWeight = FontWeight.SemiBold,
                 color = if (granted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
             )
-            Icon(Icons.Default.ChevronRight, contentDescription = null)
+            Icon(
+                Icons.Default.ChevronRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+            )
         }
     }
 }
@@ -539,7 +521,7 @@ private fun <T> SingleChoiceDialog(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(RoundedCornerShape(10.dp))
                             .clickable { onSelect(value) }
                             .padding(vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,

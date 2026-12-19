@@ -7,25 +7,33 @@ import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.AlertDialog
@@ -33,21 +41,21 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TimePicker
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDatePickerState
-import androidx.compose.material3.rememberTimePickerState
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -56,16 +64,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.bittempo.app.data.prefs.AppSettings
 import com.bittempo.app.domain.alarm.AlarmScheduleCalculator
 import com.bittempo.app.domain.model.PeriodicAlarm
 import com.bittempo.app.domain.model.TimerPreset
 import com.bittempo.app.domain.timer.TimerEngineMath
+import com.bittempo.app.ui.components.InlineTimeWheelPicker
+import com.bittempo.app.ui.components.SoftPill
+import com.bittempo.app.ui.components.TickCard
+import com.bittempo.app.ui.components.TickSwitch
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -148,18 +161,20 @@ data class AlarmDraft(
 @Composable
 fun AlarmEditorScreen(
     draft: AlarmDraft,
+    presets: List<TimerPreset>,
     linkedPreset: TimerPreset?,
     use24Hour: Boolean,
     defaultSnoozeMinutes: Int,
     onDraftChange: (AlarmDraft) -> Unit,
-    onOpenTimerPicker: () -> Unit,
+    onCreateNewPresetFromSheet: () -> Unit,
     onCancel: () -> Unit,
     onSave: (PeriodicAlarm) -> Unit,
 ) {
     val context = LocalContext.current
-    var showTimePicker by remember { mutableStateOf(false) }
     var showDatePicker by remember { mutableStateOf(false) }
-    var intervalError by remember { mutableStateOf<String?>(null) }
+    var showCustomIntervalDialog by remember { mutableStateOf(false) }
+    var showTimerSheet by remember { mutableStateOf(false) }
+    var showMoreOptions by remember { mutableStateOf(false) }
 
     val ringtoneLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult(),
@@ -180,21 +195,24 @@ fun AlarmEditorScreen(
     }
 
     val zone = remember { ZoneId.systemDefault() }
-    val validInterval = draft.intervalDaysInt
+    val validInterval = draft.intervalDaysInt ?: 1
     val previewOccurrences = remember(draft.startDate, draft.alarmTime, validInterval) {
-        if (validInterval != null) {
-            AlarmScheduleCalculator.computeUpcomingOccurrences(
-                startDate = draft.startDate,
-                alarmTime = draft.alarmTime,
-                intervalDays = validInterval,
-                now = Instant.now(),
-                count = 3,
-                zone = zone,
-            )
-        } else {
-            emptyList()
-        }
+        AlarmScheduleCalculator.computeUpcomingOccurrences(
+            startDate = draft.startDate,
+            alarmTime = draft.alarmTime,
+            intervalDays = validInterval,
+            now = Instant.now(),
+            count = 3,
+            zone = zone,
+        )
     }
+
+    val moreSummary = buildList {
+        if (draft.soundEnabled) add("铃声")
+        if (draft.vibrationEnabled) add("震动")
+        if (draft.snoozeMinutes > 0) add("稍后 ${draft.snoozeMinutes} 分")
+        if (draft.remark.isNotBlank()) add("有备注")
+    }.ifEmpty { listOf("静音") }.joinToString(" · ")
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -206,7 +224,7 @@ fun AlarmEditorScreen(
                 ),
                 navigationIcon = {
                     TextButton(onClick = onCancel) {
-                        Text("取消")
+                        Text("取消", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 },
                 title = {
@@ -216,15 +234,7 @@ fun AlarmEditorScreen(
                     )
                 },
                 actions = {
-                    TextButton(
-                        onClick = {
-                            if (draft.intervalDaysInt == null) {
-                                intervalError = "请输入大于等于 1 的整数天数"
-                            } else {
-                                onSave(draft.toDomain())
-                            }
-                        }
-                    ) {
+                    TextButton(onClick = { onSave(draft.toDomain()) }) {
                         Text("保存", fontWeight = FontWeight.Bold)
                     }
                 },
@@ -236,357 +246,149 @@ fun AlarmEditorScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+                .padding(horizontal = 20.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            // Big clickable time selector
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(24.dp))
-                    .clickable { showTimePicker = true },
-                shape = RoundedCornerShape(24.dp),
-                color = MaterialTheme.colorScheme.surface,
-                tonalElevation = 0.dp,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            // 1. Embedded smooth time wheel picker (no clunky system popup!)
+            TickCard(
+                cornerRadius = 24.dp,
+                contentPadding = PaddingValues(vertical = 10.dp),
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 20.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                InlineTimeWheelPicker(
+                    time = draft.alarmTime,
+                    onTimeChange = { onDraftChange(draft.copy(alarmTime = it)) },
+                )
+            }
+
+            // 2. Clean cycle card with borderless soft pills
+            TickCard(contentPadding = PaddingValues(18.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
+                    Text("重复周期", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        text = "响铃时间（点击修改）",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = AlarmScheduleCalculator.formatTime(draft.alarmTime, use24Hour),
-                        style = MaterialTheme.typography.displayLarge.copy(
-                            fontSize = 54.sp,
-                            fontFeatureSettings = "tnum",
-                        ),
+                        text = AlarmScheduleCalculator.formatIntervalLabel(validInterval),
+                        style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.primary,
                     )
                 }
-            }
 
-            // Cycle configuration card
-            Surface(
-                shape = RoundedCornerShape(22.dp),
-                color = MaterialTheme.colorScheme.surface,
-                tonalElevation = 0.dp,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            ) {
-                Column(
+                Spacer(Modifier.height(12.dp))
+                val quickIntervals = listOf(1, 2, 3, 7, 14)
+                val isCustomInterval = validInterval !in quickIntervals
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text("周期配置", style = MaterialTheme.typography.titleMedium)
+                    quickIntervals.forEach { days ->
+                        SoftPill(
+                            label = if (days == 1) "每天" else "每 $days 天",
+                            selected = validInterval == days,
+                            onClick = { onDraftChange(draft.copy(intervalDaysText = days.toString())) },
+                        )
+                    }
+                    SoftPill(
+                        label = if (isCustomInterval) "每 $validInterval 天" else "自定义",
+                        selected = isCustomInterval,
+                        onClick = { showCustomIntervalDialog = true },
+                    )
+                }
 
-                    // Start date row
-                    Row(
+                Spacer(Modifier.height(14.dp))
+                HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+                Spacer(Modifier.height(12.dp))
+
+                val today = LocalDate.now()
+                val startShort = when (draft.startDate) {
+                    today -> "今天 (${draft.startDate.monthValue}/${draft.startDate.dayOfMonth})"
+                    today.plusDays(1) -> "明天 (${draft.startDate.monthValue}/${draft.startDate.dayOfMonth})"
+                    else -> draft.startDate.toString()
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Surface(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable { showDatePicker = true }
-                            .padding(vertical = 8.dp, horizontal = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                            .clip(RoundedCornerShape(50))
+                            .clickable { showDatePicker = true },
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        shape = RoundedCornerShape(50),
                     ) {
                         Row(
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
                             Icon(
                                 imageVector = Icons.Default.CalendarMonth,
                                 contentDescription = null,
+                                modifier = Modifier.size(15.dp),
                                 tint = MaterialTheme.colorScheme.primary,
                             )
-                            Spacer(Modifier.width(10.dp))
-                            Column {
-                                Text("起始日期", style = MaterialTheme.typography.bodyLarge)
-                                Text(
-                                    text = "周期计算基准（可选过去或未来）",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
+                            Text(
+                                text = "起于 $startShort",
+                                style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                            )
                         }
-                        Spacer(Modifier.width(12.dp))
-                        val today = LocalDate.now()
-                        val dateBadge = when (draft.startDate) {
-                            today -> "${draft.startDate}（今天）"
-                            today.plusDays(1) -> "${draft.startDate}（明天）"
-                            else -> draft.startDate.toString()
-                        }
+                    }
+
+                    if (previewOccurrences.isNotEmpty()) {
+                        val next = previewOccurrences.first()
                         Text(
-                            text = dateBadge,
-                            style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                            text = "下次 ${AlarmScheduleCalculator.formatDateWithTime(next, use24Hour, today.year)}",
+                            style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
                             color = MaterialTheme.colorScheme.primary,
                             maxLines = 1,
                             softWrap = false,
                         )
                     }
-
-                    HorizontalDivider()
-
-                    // Interval quick chips + custom input
-                    Text("重复间隔（每 N 天）", style = MaterialTheme.typography.bodyLarge)
-                    val quickIntervals = listOf(1, 2, 3, 7, 14)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        quickIntervals.forEach { days ->
-                            FilterChip(
-                                selected = validInterval == days,
-                                onClick = {
-                                    intervalError = null
-                                    onDraftChange(draft.copy(intervalDaysText = days.toString()))
-                                },
-                                label = {
-                                    Text(if (days == 1) "每天" else "每 $days 天")
-                                },
-                            )
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        OutlinedTextField(
-                            value = draft.intervalDaysText,
-                            onValueChange = { raw ->
-                                val filtered = raw.filter(Char::isDigit).take(4)
-                                intervalError = null
-                                onDraftChange(draft.copy(intervalDaysText = filtered))
-                            },
-                            label = { Text("间隔天数") },
-                            suffix = { Text("天") },
-                            isError = intervalError != null,
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            modifier = Modifier.width(140.dp),
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            if (validInterval != null) {
-                                Text(
-                                    text = AlarmScheduleCalculator.formatIntervalLabel(validInterval),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
-                                Text(
-                                    text = "按自然日固定递增，临时跳过不改变基准日",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            } else {
-                                Text(
-                                    text = intervalError ?: "请输入大于等于 1 的整数",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.error,
-                                )
-                            }
-                        }
-                    }
-
-                    // Live upcoming preview
-                    if (previewOccurrences.isNotEmpty()) {
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                val next = previewOccurrences.first()
-                                val refYear = LocalDate.now().year
-                                Text(
-                                    text = "下次响铃：${AlarmScheduleCalculator.formatDateWithTime(next, use24Hour, refYear)}",
-                                    style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
-                                val threeDates = previewOccurrences.joinToString("、") {
-                                    "${it.monthValue}/${it.dayOfMonth}"
-                                }
-                                Text(
-                                    text = "接下来三次计划日期：$threeDates",
-                                    style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                    }
                 }
-            }
 
-            // Name & Remark card
-            Surface(
-                shape = RoundedCornerShape(22.dp),
-                color = MaterialTheme.colorScheme.surface,
-                tonalElevation = 0.dp,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    OutlinedTextField(
-                        value = draft.name,
-                        onValueChange = { onDraftChange(draft.copy(name = it.take(30))) },
-                        label = { Text("名称（可选，默认「闹钟」）") },
-                        placeholder = { Text("例如：吊单杠训练、给植物浇水") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    OutlinedTextField(
-                        value = draft.remark,
-                        onValueChange = { onDraftChange(draft.copy(remark = it.take(100))) },
-                        label = { Text("备注（可选）") },
-                        placeholder = { Text("补充说明") },
-                        maxLines = 2,
-                        modifier = Modifier.fillMaxWidth(),
+                if (previewOccurrences.size >= 3) {
+                    Spacer(Modifier.height(8.dp))
+                    val upcoming = previewOccurrences.joinToString(" · ") { "${it.monthValue}/${it.dayOfMonth}" }
+                    Text(
+                        text = "计划日期：$upcoming",
+                        style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
 
-            // Sound, vibration, snooze card
-            Surface(
-                shape = RoundedCornerShape(22.dp),
-                color = MaterialTheme.colorScheme.surface,
-                tonalElevation = 0.dp,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            ) {
-                Column(
+            // 3. Name + Linked Timer in one serene borderless card
+            TickCard {
+                OutlinedTextField(
+                    value = draft.name,
+                    onValueChange = { onDraftChange(draft.copy(name = it.take(30))) },
+                    placeholder = { Text("闹钟名称（如：吊单杠、浇花）") },
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = Color.Transparent,
+                        unfocusedBorderColor = Color.Transparent,
+                        focusedContainerColor = Color.Transparent,
+                        unfocusedContainerColor = Color.Transparent,
+                    ),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text("声音、震动与稍后提醒", style = MaterialTheme.typography.titleMedium)
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text("闹钟铃声", style = MaterialTheme.typography.bodyLarge)
-                        Switch(
-                            checked = draft.soundEnabled,
-                            onCheckedChange = { onDraftChange(draft.copy(soundEnabled = it)) },
-                        )
-                    }
-
-                    if (draft.soundEnabled) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable {
-                                    val existingUri = draft.ringtoneUri?.let { runCatching { Uri.parse(it) }.getOrNull() }
-                                        ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-                                    val pickerIntent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
-                                        putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM)
-                                        putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "选择闹钟铃声")
-                                        putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
-                                        putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
-                                        putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, existingUri)
-                                    }
-                                    runCatching { ringtoneLauncher.launch(pickerIntent) }
-                                }
-                                .padding(vertical = 8.dp, horizontal = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Default.MusicNote,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                )
-                                Spacer(Modifier.width(10.dp))
-                                Column {
-                                    Text("选择与试听铃声", style = MaterialTheme.typography.bodyLarge)
-                                    Text(
-                                        text = ringtoneTitle,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
-                            Icon(Icons.Default.ChevronRight, contentDescription = null)
-                        }
-                    }
-
-                    HorizontalDivider()
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text("震动提醒", style = MaterialTheme.typography.bodyLarge)
-                        Switch(
-                            checked = draft.vibrationEnabled,
-                            onCheckedChange = { onDraftChange(draft.copy(vibrationEnabled = it)) },
-                        )
-                    }
-
-                    HorizontalDivider()
-
-                    val effectiveSnoozeMin = if (defaultSnoozeMinutes > 0) defaultSnoozeMinutes else 10
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("稍后提醒", style = MaterialTheme.typography.bodyLarge)
-                            Text(
-                                text = if (draft.snoozeMinutes > 0) "响铃时可延后 ${draft.snoozeMinutes} 分钟再提醒" else "已关闭稍后提醒",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Switch(
-                            checked = draft.snoozeMinutes > 0,
-                            onCheckedChange = { enabled ->
-                                onDraftChange(draft.copy(snoozeMinutes = if (enabled) effectiveSnoozeMin else 0))
-                            },
-                        )
-                    }
-                }
-            }
-
-            // Linked Timer selector card
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(22.dp))
-                    .clickable(onClick = onOpenTimerPicker),
-                shape = RoundedCornerShape(22.dp),
-                color = MaterialTheme.colorScheme.surface,
-                tonalElevation = 0.dp,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            ) {
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                )
+                HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = 18.dp),
+                    thickness = 0.5.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant,
+                )
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(16.dp),
+                        .clip(RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp))
+                        .clickable { showTimerSheet = true }
+                        .padding(horizontal = 18.dp, vertical = 16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
@@ -597,68 +399,304 @@ fun AlarmEditorScreen(
                         Icon(
                             imageVector = Icons.Default.Timer,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.secondary,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(21.dp),
                         )
-                        Spacer(Modifier.width(12.dp))
+                        Spacer(Modifier.width(10.dp))
                         Column {
-                            Text("关联计时器", style = MaterialTheme.typography.titleMedium)
-                            if (linkedPreset != null) {
-                                Text(
-                                    text = linkedPreset.name,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = MaterialTheme.colorScheme.secondary,
-                                    fontWeight = FontWeight.Medium,
-                                )
-                                Text(
-                                    text = "准备 ${TimerEngineMath.formatDurationChinese(linkedPreset.prepareSec.toLong())} · 动作 ${TimerEngineMath.formatDurationChinese(linkedPreset.workSec.toLong())} · 休息 ${TimerEngineMath.formatDurationChinese(linkedPreset.restSec.toLong())} · ${linkedPreset.sets} 组 · 总时长 ${TimerEngineMath.formatClock(linkedPreset.totalDurationSec)}",
-                                    style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            } else {
-                                Text(
-                                    text = "不关联（响铃后仅普通提醒）",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
+                            Text("关联计时器", style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                text = if (linkedPreset != null) {
+                                    "${linkedPreset.name} · ${TimerEngineMath.formatClock(linkedPreset.totalDurationSec)}"
+                                } else {
+                                    "不关联（可选）"
+                                },
+                                style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                                color = if (linkedPreset != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
-                    Icon(Icons.Default.ChevronRight, contentDescription = null)
+                    Icon(
+                        imageVector = Icons.Default.ChevronRight,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
 
-            Spacer(Modifier.height(16.dp))
+            // 4. Collapsible "More options"
+            TickCard {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(20.dp))
+                        .clickable { showMoreOptions = !showMoreOptions }
+                        .padding(horizontal = 18.dp, vertical = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("更多选项", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            text = moreSummary,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Icon(
+                        imageVector = if (showMoreOptions) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                        contentDescription = if (showMoreOptions) "收起" else "展开",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
+                AnimatedVisibility(visible = showMoreOptions) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 18.dp, end = 18.dp, bottom = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                        ) {
+                            OutlinedTextField(
+                                value = draft.remark,
+                                onValueChange = { onDraftChange(draft.copy(remark = it.take(100))) },
+                                placeholder = { Text("添加备注（可选）") },
+                                singleLine = true,
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = Color.Transparent,
+                                    unfocusedBorderColor = Color.Transparent,
+                                    focusedContainerColor = Color.Transparent,
+                                    unfocusedContainerColor = Color.Transparent,
+                                ),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text("闹钟铃声", style = MaterialTheme.typography.bodyLarge)
+                            TickSwitch(
+                                checked = draft.soundEnabled,
+                                onCheckedChange = { onDraftChange(draft.copy(soundEnabled = it)) },
+                            )
+                        }
+
+                        if (draft.soundEnabled) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable {
+                                        val existingUri = draft.ringtoneUri?.let { runCatching { Uri.parse(it) }.getOrNull() }
+                                            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                                        val pickerIntent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
+                                            putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM)
+                                            putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "选择闹钟铃声")
+                                            putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
+                                            putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
+                                            putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, existingUri)
+                                        }
+                                        runCatching { ringtoneLauncher.launch(pickerIntent) }
+                                    }
+                                    .padding(vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Default.MusicNote,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(ringtoneTitle, style = MaterialTheme.typography.bodyMedium)
+                                }
+                                Icon(
+                                    Icons.Default.ChevronRight,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text("震动提醒", style = MaterialTheme.typography.bodyLarge)
+                            TickSwitch(
+                                checked = draft.vibrationEnabled,
+                                onCheckedChange = { onDraftChange(draft.copy(vibrationEnabled = it)) },
+                            )
+                        }
+
+                        val effectiveSnoozeMin = if (defaultSnoozeMinutes > 0) defaultSnoozeMinutes else 10
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text("稍后提醒（$effectiveSnoozeMin 分钟）", style = MaterialTheme.typography.bodyLarge)
+                            TickSwitch(
+                                checked = draft.snoozeMinutes > 0,
+                                onCheckedChange = { enabled ->
+                                    onDraftChange(draft.copy(snoozeMinutes = if (enabled) effectiveSnoozeMin else 0))
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(24.dp))
         }
     }
 
-    if (showTimePicker) {
-        val timePickerState = rememberTimePickerState(
-            initialHour = draft.alarmTime.hour,
-            initialMinute = draft.alarmTime.minute,
-            is24Hour = use24Hour,
-        )
+    // Inline BottomSheet for linking a timer preset
+    if (showTimerSheet) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showTimerSheet = false },
+            sheetState = sheetState,
+            containerColor = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text("关联计时器", style = MaterialTheme.typography.titleLarge)
+                Text(
+                    text = "响铃时可直接一键启动所选预设，不改变闹钟周期",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+
+                LazyColumn(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    item {
+                        SheetPresetRow(
+                            title = "不关联",
+                            subtitle = "仅作为普通周期提醒",
+                            duration = null,
+                            selected = draft.timerPresetId == null,
+                            onClick = {
+                                onDraftChange(draft.copy(timerPresetId = null))
+                                showTimerSheet = false
+                            },
+                        )
+                    }
+                    items(presets, key = { it.id }) { preset ->
+                        SheetPresetRow(
+                            title = preset.name,
+                            subtitle = "动作 ${TimerEngineMath.formatDurationChinese(preset.workSec.toLong())} · 休息 ${TimerEngineMath.formatDurationChinese(preset.restSec.toLong())} · ${preset.sets} 组",
+                            duration = TimerEngineMath.formatClock(preset.totalDurationSec),
+                            selected = draft.timerPresetId == preset.id,
+                            onClick = {
+                                onDraftChange(draft.copy(timerPresetId = preset.id))
+                                showTimerSheet = false
+                            },
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(4.dp))
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(24.dp))
+                        .clickable {
+                            showTimerSheet = false
+                            onCreateNewPresetFromSheet()
+                        },
+                    shape = RoundedCornerShape(24.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 14.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            Icons.Default.Add,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = "新建计时器预设",
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+            }
+        }
+    }
+
+    if (showCustomIntervalDialog) {
+        var input by remember { mutableStateOf(draft.intervalDaysText) }
+        var err by remember { mutableStateOf<String?>(null) }
         AlertDialog(
-            onDismissRequest = { showTimePicker = false },
-            title = { Text("选择响铃时间") },
-            text = { TimePicker(state = timePickerState) },
+            onDismissRequest = { showCustomIntervalDialog = false },
+            title = { Text("自定义重复间隔") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = input,
+                        onValueChange = { input = it.filter(Char::isDigit).take(4); err = null },
+                        label = { Text("每 N 天（整数 ≥ 1）") },
+                        suffix = { Text("天") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    input.toIntOrNull()?.takeIf { it >= 1 }?.let { valid ->
+                        Text(
+                            text = AlarmScheduleCalculator.formatIntervalLabel(valid),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    err?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                }
+            },
             confirmButton = {
                 Button(
                     onClick = {
-                        onDraftChange(
-                            draft.copy(
-                                alarmTime = LocalTime.of(timePickerState.hour, timePickerState.minute)
-                            )
-                        )
-                        showTimePicker = false
+                        val parsed = input.toIntOrNull()
+                        if (parsed == null || parsed < 1) {
+                            err = "请输入大于等于 1 的整数"
+                        } else {
+                            onDraftChange(draft.copy(intervalDaysText = parsed.toString()))
+                            showCustomIntervalDialog = false
+                        }
                     }
-                ) {
-                    Text("确定")
-                }
+                ) { Text("确定") }
             },
             dismissButton = {
-                TextButton(onClick = { showTimePicker = false }) {
-                    Text("取消")
-                }
+                TextButton(onClick = { showCustomIntervalDialog = false }) { Text("取消") }
             },
         )
     }
@@ -677,17 +715,59 @@ fun AlarmEditorScreen(
                         }
                         showDatePicker = false
                     }
-                ) {
-                    Text("确定")
-                }
+                ) { Text("确定") }
             },
             dismissButton = {
-                TextButton(onClick = { showDatePicker = false }) {
-                    Text("取消")
-                }
+                TextButton(onClick = { showDatePicker = false }) { Text("取消") }
             },
         ) {
             DatePicker(state = datePickerState)
+        }
+    }
+}
+
+@Composable
+private fun SheetPresetRow(
+    title: String,
+    subtitle: String,
+    duration: String?,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(16.dp),
+        color = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            RadioButton(selected = selected, onClick = onClick)
+            Spacer(Modifier.width(6.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleMedium)
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (duration != null) {
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = duration,
+                    style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
         }
     }
 }

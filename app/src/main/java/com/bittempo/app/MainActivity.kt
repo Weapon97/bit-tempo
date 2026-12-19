@@ -14,21 +14,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Alarm
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Timer
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
-import androidx.compose.foundation.layout.Column
-import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -53,7 +41,7 @@ import com.bittempo.app.system.PermissionStatusChecker
 import com.bittempo.app.ui.alarms.AlarmDraft
 import com.bittempo.app.ui.alarms.AlarmEditorScreen
 import com.bittempo.app.ui.alarms.AlarmListScreen
-import com.bittempo.app.ui.alarms.TimerPickerScreen
+import com.bittempo.app.ui.components.SlimBottomBar
 import com.bittempo.app.ui.components.TimerConflictDialog
 import com.bittempo.app.ui.settings.SettingsScreen
 import com.bittempo.app.ui.theme.BitTempoTheme
@@ -66,7 +54,6 @@ import kotlinx.coroutines.launch
 private sealed interface Screen {
     data object MainTabs : Screen
     data object AlarmEditor : Screen
-    data object TimerPicker : Screen
     data class TimerEditor(val presetId: Long?, val fromPicker: Boolean) : Screen
     data object TimerExecution : Screen
 }
@@ -214,54 +201,13 @@ private fun BitTempoRoot(
                 Scaffold(
                     containerColor = MaterialTheme.colorScheme.background,
                     bottomBar = {
-                        Column {
-                            HorizontalDivider(
-                                thickness = 0.8.dp,
-                                color = MaterialTheme.colorScheme.outlineVariant,
-                            )
-                            NavigationBar(
-                                containerColor = MaterialTheme.colorScheme.surface,
-                                tonalElevation = 0.dp,
-                            ) {
-                                val navItemColors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = MaterialTheme.colorScheme.primary,
-                                    selectedTextColor = MaterialTheme.colorScheme.primary,
-                                    indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                NavigationBarItem(
-                                    selected = selectedTab == BottomTab.ALARMS,
-                                    onClick = {
-                                        selectedTab = BottomTab.ALARMS
-                                        scope.launch { app.settingsRepository.setLastTab(BottomTab.ALARMS) }
-                                    },
-                                    icon = { Icon(Icons.Default.Alarm, contentDescription = "周期闹钟") },
-                                    label = { Text(BottomTab.ALARMS.label) },
-                                    colors = navItemColors,
-                                )
-                                NavigationBarItem(
-                                    selected = selectedTab == BottomTab.TIMERS,
-                                    onClick = {
-                                        selectedTab = BottomTab.TIMERS
-                                        scope.launch { app.settingsRepository.setLastTab(BottomTab.TIMERS) }
-                                    },
-                                    icon = { Icon(Icons.Default.Timer, contentDescription = "间歇计时") },
-                                    label = { Text(BottomTab.TIMERS.label) },
-                                    colors = navItemColors,
-                                )
-                                NavigationBarItem(
-                                    selected = selectedTab == BottomTab.SETTINGS,
-                                    onClick = {
-                                        selectedTab = BottomTab.SETTINGS
-                                        scope.launch { app.settingsRepository.setLastTab(BottomTab.SETTINGS) }
-                                    },
-                                    icon = { Icon(Icons.Default.Settings, contentDescription = "设置") },
-                                    label = { Text(BottomTab.SETTINGS.label) },
-                                    colors = navItemColors,
-                                )
-                            }
-                        }
+                        SlimBottomBar(
+                            selectedTab = selectedTab,
+                            onSelect = { tab ->
+                                selectedTab = tab
+                                scope.launch { app.settingsRepository.setLastTab(tab) }
+                            },
+                        )
                     },
                 ) { innerPadding ->
                     Box(
@@ -382,11 +328,14 @@ private fun BitTempoRoot(
             Screen.AlarmEditor -> {
                 AlarmEditorScreen(
                     draft = alarmDraft,
+                    presets = presets,
                     linkedPreset = alarmDraft.timerPresetId?.let { presetsById[it] },
                     use24Hour = settings.use24Hour,
                     defaultSnoozeMinutes = settings.defaultSnoozeMinutes,
                     onDraftChange = { alarmDraft = it },
-                    onOpenTimerPicker = { pushScreen(Screen.TimerPicker) },
+                    onCreateNewPresetFromSheet = {
+                        pushScreen(Screen.TimerEditor(presetId = null, fromPicker = true))
+                    },
                     onCancel = { popScreen() },
                     onSave = { domainAlarm ->
                         requestNotificationPermissionIfNeeded()
@@ -407,21 +356,6 @@ private fun BitTempoRoot(
                             }
                         }
                     },
-                )
-            }
-
-            Screen.TimerPicker -> {
-                TimerPickerScreen(
-                    presets = presets,
-                    selectedPresetId = alarmDraft.timerPresetId,
-                    onSelect = { presetId ->
-                        alarmDraft = alarmDraft.copy(timerPresetId = presetId)
-                        popScreen()
-                    },
-                    onCreateNewPreset = {
-                        pushScreen(Screen.TimerEditor(presetId = null, fromPicker = true))
-                    },
-                    onBack = { popScreen() },
                 )
             }
 

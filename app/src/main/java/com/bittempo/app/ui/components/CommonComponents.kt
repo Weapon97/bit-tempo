@@ -1,21 +1,17 @@
 package com.bittempo.app.ui.components
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -25,7 +21,6 @@ import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -44,10 +39,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.bittempo.app.domain.model.TimerPhase
 import com.bittempo.app.domain.model.TimerRuntimeState
 import com.bittempo.app.domain.timer.TimerEngineMath
@@ -204,131 +197,6 @@ fun RepeatingIconButton(
             )
         }
     }
-}
-
-@Composable
-fun DurationPickerCard(
-    title: String,
-    subtitle: String,
-    seconds: Int,
-    minSec: Int,
-    maxSec: Int,
-    quickPresets: List<Int>,
-    errorMessage: String? = null,
-    onSecondsChange: (Int) -> Unit,
-) {
-    var showManualDialog by remember { mutableStateOf(false) }
-
-    Surface(
-        shape = RoundedCornerShape(22.dp),
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 0.dp,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-        ) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(2.dp))
-            Text(
-                subtitle,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(10.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                val stepSize = if (seconds >= 300) 10 else if (seconds >= 60) 5 else 1
-                RepeatingIconButton(
-                    onStep = { onSecondsChange((seconds - stepSize).coerceAtLeast(minSec)) },
-                    enabled = seconds > minSec,
-                    contentDescription = "减少$title",
-                    isAdd = false,
-                )
-                Surface(
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(horizontal = 12.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable { showManualDialog = true },
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 10.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = TimerEngineMath.formatClock(seconds.toLong()),
-                            style = MaterialTheme.typography.titleLarge.copy(
-                                fontSize = 26.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontFeatureSettings = "tnum",
-                            ),
-                        )
-                    }
-                }
-                RepeatingIconButton(
-                    onStep = { onSecondsChange((seconds + stepSize).coerceAtMost(maxSec)) },
-                    enabled = seconds < maxSec,
-                    contentDescription = "增加$title",
-                    isAdd = true,
-                )
-            }
-
-            if (errorMessage != null) {
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = errorMessage,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error,
-                )
-            }
-
-            Spacer(Modifier.height(10.dp))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                quickPresets.forEach { preset ->
-                    FilterChip(
-                        selected = seconds == preset,
-                        onClick = { onSecondsChange(preset.coerceIn(minSec, maxSec)) },
-                        label = { Text(formatShortQuickChip(preset)) },
-                    )
-                }
-            }
-        }
-    }
-
-    if (showManualDialog) {
-        HmsInputDialog(
-            title = "设置$title",
-            initialSeconds = seconds,
-            minSec = minSec,
-            maxSec = maxSec,
-            onConfirm = { newSec ->
-                onSecondsChange(newSec)
-                showManualDialog = false
-            },
-            onDismiss = { showManualDialog = false },
-        )
-    }
-}
-
-private fun formatShortQuickChip(sec: Int): String = when {
-    sec == 0 -> "0 秒"
-    sec < 60 -> "${sec} 秒"
-    sec % 60 == 0 -> "${sec / 60} 分钟"
-    else -> TimerEngineMath.formatClock(sec.toLong())
 }
 
 @Composable

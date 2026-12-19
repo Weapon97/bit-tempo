@@ -5,6 +5,7 @@ import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,12 +17,17 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -38,19 +44,22 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.bittempo.app.domain.model.AudioFocusMode
 import com.bittempo.app.domain.model.TimerPhase
 import com.bittempo.app.domain.model.TimerRuntimeState
 import com.bittempo.app.domain.timer.TimerEngineMath
+import com.bittempo.app.ui.components.CircularCountdownRing
 import com.bittempo.app.ui.theme.PhaseColors
 
 @Composable
@@ -70,7 +79,6 @@ fun TimerExecutionScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val snapshot = runtimeState.snapshot
 
-    // Sync exact progress immediately when returning from background/lock screen
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
@@ -81,7 +89,6 @@ fun TimerExecutionScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    // PRD 4.8: keep screen on ONLY during foreground running phases; release on pause/finish/exit
     val shouldKeepScreenOn = runtimeState.phase.isRunning && (snapshot?.keepScreenOn == true)
     DisposableEffect(activity, shouldKeepScreenOn) {
         if (shouldKeepScreenOn) {
@@ -98,7 +105,6 @@ fun TimerExecutionScreen(
     var wasRunningBeforeReset by remember { mutableStateOf(false) }
     var showFinishConfirmDialog by remember { mutableStateOf(false) }
 
-    // Back button while running returns to list cleanly while keeping foreground timer alive
     BackHandler {
         if (runtimeState.phase == TimerPhase.FINISHED || runtimeState.phase == TimerPhase.IDLE) {
             onStopAndExit()
@@ -117,7 +123,7 @@ fun TimerExecutionScreen(
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("当前没有进行中的计时任务", color = Color.White, style = MaterialTheme.typography.titleLarge)
-                Button(onClick = onNavigateBackToList) {
+                Button(onClick = onNavigateBackToList, shape = RoundedCornerShape(24.dp)) {
                     Text("返回列表")
                 }
             }
@@ -148,7 +154,7 @@ fun TimerExecutionScreen(
             .fillMaxSize()
             .background(bgColor)
             .safeDrawingPadding()
-            .padding(horizontal = 24.dp, vertical = 20.dp),
+            .padding(horizontal = 24.dp, vertical = 22.dp),
     ) {
         if (runtimeState.phase == TimerPhase.FINISHED) {
             FinishedContent(
@@ -194,9 +200,7 @@ fun TimerExecutionScreen(
                         wasRunningBeforeReset = false
                         onResetConfirm()
                     }
-                ) {
-                    Text("重新开始")
-                }
+                ) { Text("重新开始") }
             },
             dismissButton = {
                 TextButton(
@@ -204,9 +208,7 @@ fun TimerExecutionScreen(
                         showResetDialog = false
                         if (wasRunningBeforeReset) onResume()
                     }
-                ) {
-                    Text("取消")
-                }
+                ) { Text("取消") }
             },
         )
     }
@@ -223,14 +225,10 @@ fun TimerExecutionScreen(
                         onStopAndExit()
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                ) {
-                    Text("结束计时")
-                }
+                ) { Text("结束计时") }
             },
             dismissButton = {
-                TextButton(onClick = { showFinishConfirmDialog = false }) {
-                    Text("取消")
-                }
+                TextButton(onClick = { showFinishConfirmDialog = false }) { Text("取消") }
             },
         )
     }
@@ -251,6 +249,12 @@ private fun ActiveExecutionContent(
     val clockText = TimerEngineMath.formatClock(displaySec)
     val totalRemSec = TimerEngineMath.displaySeconds(TimerEngineMath.totalRemainingMs(runtimeState)).toLong()
     val totalRemText = TimerEngineMath.formatClock(totalRemSec)
+
+    val phaseProgress = if (runtimeState.phaseDurationMs > 0L) {
+        (runtimeState.remainingMs.toFloat() / runtimeState.phaseDurationMs.toFloat()).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
 
     val phaseTitle = when (runtimeState.phase) {
         TimerPhase.PREPARE -> "准备"
@@ -279,78 +283,95 @@ private fun ActiveExecutionContent(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
-        // Top header
+        // Top minimal header
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Text(
                 text = snapshot.presetName,
-                color = fgColor.copy(alpha = 0.9f),
+                color = fgColor.copy(alpha = 0.92f),
                 style = MaterialTheme.typography.titleLarge,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
                 text = setHeader,
-                color = fgColor.copy(alpha = 0.85f),
+                color = fgColor.copy(alpha = 0.78f),
                 style = MaterialTheme.typography.titleMedium.copy(
-                    fontSize = 20.sp,
+                    fontSize = 17.sp,
                     fontFeatureSettings = "tnum",
                 ),
             )
-            Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = fgColor.copy(alpha = 0.14f),
-            ) {
-                Text(
-                    text = phaseTitle,
-                    color = fgColor,
-                    style = MaterialTheme.typography.titleLarge.copy(
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.Bold,
-                    ),
-                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp),
-                )
-            }
             if (isVisualOnly) {
-                Text(
-                    text = "纯视觉计时（声音与震动已关闭）",
-                    color = fgColor.copy(alpha = 0.78f),
-                    style = MaterialTheme.typography.bodyMedium,
-                )
+                Surface(
+                    shape = CircleShape,
+                    color = fgColor.copy(alpha = 0.14f),
+                ) {
+                    Text(
+                        text = "纯视觉计时",
+                        color = fgColor.copy(alpha = 0.85f),
+                        style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                    )
+                }
             }
         }
 
-        // Center massive countdown + progress
+        // Center TickTick-Focus-style luminous countdown ring
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(18.dp),
+            verticalArrangement = Arrangement.spacedBy(22.dp),
         ) {
-            val clockFontSize = if (clockText.length > 5) 68.sp else 92.sp
-            Text(
-                text = clockText,
+            CircularCountdownRing(
+                progress = phaseProgress,
                 color = fgColor,
-                fontSize = clockFontSize,
-                fontWeight = FontWeight.ExtraBold,
-                style = MaterialTheme.typography.displayLarge.copy(fontFeatureSettings = "tnum"),
-                maxLines = 1,
-                textAlign = TextAlign.Center,
-            )
+                strokeWidth = 10.dp,
+                modifier = Modifier.size(276.dp),
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = phaseTitle,
+                        color = fgColor.copy(alpha = 0.82f),
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontSize = 19.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                    )
+                    val clockFontSize = if (clockText.length > 5) 50.sp else 70.sp
+                    Text(
+                        text = clockText,
+                        color = fgColor,
+                        fontSize = clockFontSize,
+                        fontWeight = FontWeight.ExtraBold,
+                        style = MaterialTheme.typography.displayLarge.copy(fontFeatureSettings = "tnum"),
+                        maxLines = 1,
+                        textAlign = TextAlign.Center,
+                    )
+                    Text(
+                        text = "总剩余 $totalRemText",
+                        color = fgColor.copy(alpha = 0.75f),
+                        style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                    )
+                }
+            }
 
-            // Progress dots for <= 12 sets, progress bar for large set counts
+            // Set progress indicator
             if (snapshot.sets <= 12) {
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(9.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     for (setIdx in 1..snapshot.sets) {
                         val filled = when {
                             setIdx <= runtimeState.completedSets -> 1f
                             setIdx == runtimeState.currentSet && runtimeState.effectivePhase == TimerPhase.WORK -> 0.85f
-                            else -> 0.28f
+                            else -> 0.25f
                         }
-                        val dotSize = if (setIdx == runtimeState.currentSet && runtimeState.effectivePhase == TimerPhase.WORK) 14.dp else 11.dp
+                        val dotSize = if (setIdx == runtimeState.currentSet && runtimeState.effectivePhase == TimerPhase.WORK) 12.dp else 9.dp
                         Box(
                             modifier = Modifier
                                 .size(dotSize)
@@ -364,115 +385,124 @@ private fun ActiveExecutionContent(
                 LinearProgressIndicator(
                     progress = { progress },
                     modifier = Modifier
-                        .fillMaxWidth(0.75f)
-                        .height(8.dp)
-                        .clip(RoundedCornerShape(4.dp)),
+                        .fillMaxWidth(0.7f)
+                        .height(6.dp)
+                        .clip(CircleShape),
                     color = fgColor,
-                    trackColor = fgColor.copy(alpha = 0.25f),
+                    trackColor = fgColor.copy(alpha = 0.24f),
                 )
             }
 
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Text(
-                    text = TimerEngineMath.nextPhaseLabel(runtimeState),
-                    color = fgColor.copy(alpha = 0.92f),
-                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp),
-                    textAlign = TextAlign.Center,
-                )
-                Text(
-                    text = "总剩余 $totalRemText",
-                    color = fgColor.copy(alpha = 0.8f),
-                    style = MaterialTheme.typography.bodyLarge.copy(
-                        fontSize = 17.sp,
-                        fontFeatureSettings = "tnum",
-                    ),
-                )
-            }
+            Text(
+                text = TimerEngineMath.nextPhaseLabel(runtimeState),
+                color = fgColor.copy(alpha = 0.9f),
+                style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp),
+                textAlign = TextAlign.Center,
+            )
         }
 
-        // Bottom wide touch controls
+        // Bottom sleek tactile circular controls (TickTick Pomodoro feel)
         if (runtimeState.phase.isRunning) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(18.dp),
+                    .padding(bottom = 12.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                OutlinedButton(
+                CircleControlAction(
+                    icon = Icons.Default.Replay,
+                    label = "重置",
+                    circleSize = 58.dp,
+                    containerColor = fgColor.copy(alpha = 0.16f),
+                    iconTint = fgColor,
+                    labelColor = fgColor.copy(alpha = 0.85f),
                     onClick = onRequestReset,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(58.dp),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = fgColor),
-                ) {
-                    Text("重置", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                }
-                Button(
+                )
+                CircleControlAction(
+                    icon = Icons.Default.Pause,
+                    label = "暂停",
+                    circleSize = 76.dp,
+                    containerColor = fgColor,
+                    iconTint = if (fgColor == Color.White) Color(0xFF1F2937) else Color.White,
+                    labelColor = fgColor,
                     onClick = onPause,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(58.dp),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = fgColor,
-                        contentColor = if (fgColor == Color.White) Color(0xFF0F172A) else Color.White,
-                    ),
-                ) {
-                    Text("暂停", fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                }
+                )
             }
         } else {
-            // Paused controls: Continue, Restart, End
-            Column(
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                    .padding(bottom = 12.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Button(
+                CircleControlAction(
+                    icon = Icons.Default.Replay,
+                    label = "重新开始",
+                    circleSize = 56.dp,
+                    containerColor = Color.White.copy(alpha = 0.16f),
+                    iconTint = Color.White,
+                    labelColor = Color.White.copy(alpha = 0.85f),
+                    onClick = onRequestReset,
+                )
+                CircleControlAction(
+                    icon = Icons.Default.PlayArrow,
+                    label = "继续",
+                    circleSize = 76.dp,
+                    containerColor = PhaseColors.WorkBg,
+                    iconTint = Color.White,
+                    labelColor = Color.White,
                     onClick = onResume,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(58.dp),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = PhaseColors.WorkBg,
-                        contentColor = Color.White,
-                    ),
-                ) {
-                    Text("继续", fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    OutlinedButton(
-                        onClick = onRequestReset,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(52.dp),
-                        shape = RoundedCornerShape(16.dp),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
-                    ) {
-                        Text("重新开始", fontSize = 16.sp)
-                    }
-                    OutlinedButton(
-                        onClick = onRequestFinishEarly,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(52.dp),
-                        shape = RoundedCornerShape(16.dp),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFFCA5A5)),
-                    ) {
-                        Text("结束计时", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                }
+                )
+                CircleControlAction(
+                    icon = Icons.Default.Stop,
+                    label = "结束",
+                    circleSize = 56.dp,
+                    containerColor = Color(0xFFEF4444).copy(alpha = 0.25f),
+                    iconTint = Color(0xFFFCA5A5),
+                    labelColor = Color(0xFFFCA5A5),
+                    onClick = onRequestFinishEarly,
+                )
             }
         }
+    }
+}
+
+@Composable
+private fun CircleControlAction(
+    icon: ImageVector,
+    label: String,
+    circleSize: Dp,
+    containerColor: Color,
+    iconTint: Color,
+    labelColor: Color,
+    onClick: () -> Unit,
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(circleSize)
+                .clip(CircleShape)
+                .background(containerColor)
+                .clickable(onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = iconTint,
+                modifier = Modifier.size(circleSize * 0.45f),
+            )
+        }
+        Text(
+            text = label,
+            color = labelColor,
+            style = MaterialTheme.typography.labelLarge,
+        )
     }
 }
 
@@ -501,7 +531,7 @@ private fun FinishedContent(
             Text(
                 text = "全部完成",
                 color = Color.White,
-                fontSize = 40.sp,
+                fontSize = 38.sp,
                 fontWeight = FontWeight.ExtraBold,
             )
             Text(
@@ -513,14 +543,14 @@ private fun FinishedContent(
             Spacer(Modifier.height(8.dp))
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
+                shape = RoundedCornerShape(24.dp),
                 color = Color.White.copy(alpha = 0.14f),
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                        .padding(22.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     SummaryMetricRow("完成组数", "$completedSets/$completedSets 组")
                     SummaryMetricRow("动作总时长", TimerEngineMath.formatClock(totalWorkSec))
@@ -533,28 +563,28 @@ private fun FinishedContent(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(bottom = 8.dp),
+                .padding(bottom = 10.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Button(
                 onClick = onRestart,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(56.dp),
-                shape = RoundedCornerShape(16.dp),
+                    .height(54.dp),
+                shape = RoundedCornerShape(27.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = Color.White,
                     contentColor = PhaseColors.FinishedBg,
                 ),
             ) {
-                Text("再来一次", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Text("再来一次", fontSize = 17.sp, fontWeight = FontWeight.Bold)
             }
             OutlinedButton(
                 onClick = onBackToList,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(52.dp),
-                shape = RoundedCornerShape(16.dp),
+                    .height(50.dp),
+                shape = RoundedCornerShape(25.dp),
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
             ) {
                 Text("返回列表", fontSize = 16.sp)
