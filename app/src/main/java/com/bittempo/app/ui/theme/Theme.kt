@@ -30,17 +30,17 @@ object BrandColors {
     val WarmSurfaceTint = Color(0xFFF7EFE0)
 }
 
-// PRD 4.5 high-contrast full-screen execution phase colors
+// Harmonized phase accent colors (Prepare amber, Work brand orange, Rest calm blue, Finish emerald)
 object PhaseColors {
-    val PrepareBg = Color(0xFFFACC15)
+    val PrepareBg = Color(0xFFF59E0B)
     val PrepareFg = Color(0xFF252525)
-    val WorkBg = Color(0xFF15803D)
+    val WorkBg = Color(0xFFF56526)
     val WorkFg = Color(0xFFFFFFFF)
-    val RestBg = Color(0xFF1D4ED8)
+    val RestBg = Color(0xFF2563EB)
     val RestFg = Color(0xFFFFFFFF)
-    val PausedBg = Color(0xFF334155)
+    val PausedBg = Color(0xFF8C8883)
     val PausedFg = Color(0xFFFFFFFF)
-    val FinishedBg = Color(0xFF166534)
+    val FinishedBg = Color(0xFF16A34A)
     val FinishedFg = Color(0xFFFFFFFF)
 }
 

@@ -4,11 +4,13 @@ import android.app.Activity
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,6 +22,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay
@@ -27,10 +31,11 @@ import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -43,7 +48,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -60,7 +67,92 @@ import com.bittempo.app.domain.model.TimerPhase
 import com.bittempo.app.domain.model.TimerRuntimeState
 import com.bittempo.app.domain.timer.TimerEngineMath
 import com.bittempo.app.ui.components.CircularCountdownRing
-import com.bittempo.app.ui.theme.PhaseColors
+import com.bittempo.app.ui.components.TickCard
+import com.bittempo.app.ui.theme.BrandColors
+
+private data class PhaseAtmosphere(
+    val canvasBg: Color,
+    val accent: Color,
+    val badgeBg: Color,
+    val badgeFg: Color,
+)
+
+@Composable
+private fun rememberPhaseAtmosphere(phase: TimerPhase, darkTheme: Boolean): PhaseAtmosphere {
+    val target = if (!darkTheme) {
+        when (phase) {
+            TimerPhase.PREPARE -> PhaseAtmosphere(
+                canvasBg = Color(0xFFFEF8E6),
+                accent = Color(0xFFF59E0B),
+                badgeBg = Color(0xFFFEF0C7),
+                badgeFg = Color(0xFFB45309),
+            )
+            TimerPhase.WORK -> PhaseAtmosphere(
+                canvasBg = Color(0xFFFFF3EA),
+                accent = BrandColors.Orange,
+                badgeBg = Color(0xFFFFE6D8),
+                badgeFg = Color(0xFFC2410C),
+            )
+            TimerPhase.REST -> PhaseAtmosphere(
+                canvasBg = Color(0xFFEEF5FF),
+                accent = Color(0xFF2563EB),
+                badgeBg = Color(0xFFDBEAFE),
+                badgeFg = Color(0xFF1D4ED8),
+            )
+            TimerPhase.PAUSED, TimerPhase.IDLE -> PhaseAtmosphere(
+                canvasBg = Color(0xFFF5F2EC),
+                accent = Color(0xFF8C8883),
+                badgeBg = Color(0xFFE9E4DC),
+                badgeFg = Color(0xFF57534E),
+            )
+            TimerPhase.FINISHED -> PhaseAtmosphere(
+                canvasBg = Color(0xFFF0FAF3),
+                accent = Color(0xFF16A34A),
+                badgeBg = Color(0xFFDCFCE7),
+                badgeFg = Color(0xFF15803D),
+            )
+        }
+    } else {
+        when (phase) {
+            TimerPhase.PREPARE -> PhaseAtmosphere(
+                canvasBg = Color(0xFF211C13),
+                accent = Color(0xFFFBBF24),
+                badgeBg = Color(0xFF3B2E12),
+                badgeFg = Color(0xFFFDE68A),
+            )
+            TimerPhase.WORK -> PhaseAtmosphere(
+                canvasBg = Color(0xFF231712),
+                accent = Color(0xFFFF7A42),
+                badgeBg = Color(0xFF472110),
+                badgeFg = Color(0xFFFFD8C4),
+            )
+            TimerPhase.REST -> PhaseAtmosphere(
+                canvasBg = Color(0xFF131A24),
+                accent = Color(0xFF60A5FA),
+                badgeBg = Color(0xFF1B2E4B),
+                badgeFg = Color(0xFFBFDBFE),
+            )
+            TimerPhase.PAUSED, TimerPhase.IDLE -> PhaseAtmosphere(
+                canvasBg = Color(0xFF1B1917),
+                accent = Color(0xFFA8A29E),
+                badgeBg = Color(0xFF2E2A26),
+                badgeFg = Color(0xFFD6D3D1),
+            )
+            TimerPhase.FINISHED -> PhaseAtmosphere(
+                canvasBg = Color(0xFF132018),
+                accent = Color(0xFF4ADE80),
+                badgeBg = Color(0xFF173823),
+                badgeFg = Color(0xFFBBF7D0),
+            )
+        }
+    }
+
+    val canvasBg by animateColorAsState(target.canvasBg, tween(350), label = "canvasBg")
+    val accent by animateColorAsState(target.accent, tween(300), label = "accent")
+    val badgeBg by animateColorAsState(target.badgeBg, tween(300), label = "badgeBg")
+    val badgeFg by animateColorAsState(target.badgeFg, tween(300), label = "badgeFg")
+    return PhaseAtmosphere(canvasBg, accent, badgeBg, badgeFg)
+}
 
 @Composable
 fun TimerExecutionScreen(
@@ -78,6 +170,7 @@ fun TimerExecutionScreen(
     val activity = context as? Activity
     val lifecycleOwner = LocalLifecycleOwner.current
     val snapshot = runtimeState.snapshot
+    val darkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -117,12 +210,12 @@ fun TimerExecutionScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(PhaseColors.PausedBg)
+                .background(MaterialTheme.colorScheme.background)
                 .safeDrawingPadding(),
             contentAlignment = Alignment.Center,
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("当前没有进行中的计时任务", color = Color.White, style = MaterialTheme.typography.titleLarge)
+                Text("当前没有进行中的计时任务", style = MaterialTheme.typography.titleLarge)
                 Button(onClick = onNavigateBackToList, shape = RoundedCornerShape(24.dp)) {
                     Text("返回列表")
                 }
@@ -131,19 +224,7 @@ fun TimerExecutionScreen(
         return
     }
 
-    val targetBg = when (runtimeState.phase) {
-        TimerPhase.PREPARE -> PhaseColors.PrepareBg
-        TimerPhase.WORK -> PhaseColors.WorkBg
-        TimerPhase.REST -> PhaseColors.RestBg
-        TimerPhase.PAUSED -> PhaseColors.PausedBg
-        TimerPhase.FINISHED -> PhaseColors.FinishedBg
-        TimerPhase.IDLE -> PhaseColors.PausedBg
-    }
-    val fgColor = when (runtimeState.phase) {
-        TimerPhase.PREPARE -> PhaseColors.PrepareFg
-        else -> Color.White
-    }
-    val bgColor by animateColorAsState(targetValue = targetBg, label = "phaseBg")
+    val atmosphere = rememberPhaseAtmosphere(runtimeState.phase, darkTheme)
 
     val isVisualOnly = audioFocusMode == AudioFocusMode.SILENT ||
         (!snapshot.soundEnabled && !snapshot.vibrationEnabled) ||
@@ -152,9 +233,9 @@ fun TimerExecutionScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(bgColor)
+            .background(atmosphere.canvasBg)
             .safeDrawingPadding()
-            .padding(horizontal = 24.dp, vertical = 22.dp),
+            .padding(horizontal = 22.dp, vertical = 12.dp),
     ) {
         if (runtimeState.phase == TimerPhase.FINISHED) {
             FinishedContent(
@@ -163,14 +244,16 @@ fun TimerExecutionScreen(
                 totalWorkSec = snapshot.totalWorkSec,
                 totalRestSec = snapshot.totalRestSec,
                 totalDurationSec = snapshot.totalDurationSec,
+                atmosphere = atmosphere,
                 onRestart = onRestartFinished,
                 onBackToList = onStopAndExit,
             )
         } else {
             ActiveExecutionContent(
                 runtimeState = runtimeState,
-                fgColor = fgColor,
+                atmosphere = atmosphere,
                 isVisualOnly = isVisualOnly,
+                onMinimize = onNavigateBackToList,
                 onPause = onPause,
                 onResume = onResume,
                 onRequestReset = {
@@ -237,8 +320,9 @@ fun TimerExecutionScreen(
 @Composable
 private fun ActiveExecutionContent(
     runtimeState: TimerRuntimeState,
-    fgColor: Color,
+    atmosphere: PhaseAtmosphere,
     isVisualOnly: Boolean,
+    onMinimize: () -> Unit,
     onPause: () -> Unit,
     onResume: () -> Unit,
     onRequestReset: () -> Unit,
@@ -283,100 +367,146 @@ private fun ActiveExecutionContent(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
-        // Top minimal header
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Text(
-                text = snapshot.presetName,
-                color = fgColor.copy(alpha = 0.92f),
-                style = MaterialTheme.typography.titleLarge,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = setHeader,
-                color = fgColor.copy(alpha = 0.78f),
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontSize = 17.sp,
-                    fontFeatureSettings = "tnum",
-                ),
-            )
-            if (isVisualOnly) {
-                Surface(
-                    shape = CircleShape,
-                    color = fgColor.copy(alpha = 0.14f),
-                ) {
-                    Text(
-                        text = "纯视觉计时",
-                        color = fgColor.copy(alpha = 0.85f),
-                        style = MaterialTheme.typography.labelLarge,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-                    )
-                }
+        // Minimal TickTick-Focus top bar with back/minimize + title + set pill
+        Box(modifier = Modifier.fillMaxWidth()) {
+            IconButton(
+                onClick = onMinimize,
+                modifier = Modifier.align(Alignment.CenterStart),
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "返回列表",
+                    tint = MaterialTheme.colorScheme.onBackground,
+                )
+            }
+            Column(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(horizontal = 48.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    text = snapshot.presetName,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    style = MaterialTheme.typography.titleLarge.copy(fontSize = 19.sp),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = setHeader,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                )
             }
         }
 
-        // Center TickTick-Focus-style luminous countdown ring
+        // Centerpiece: floating pure-white dial with luminous phase-colored ring
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(22.dp),
         ) {
-            CircularCountdownRing(
-                progress = phaseProgress,
-                color = fgColor,
-                strokeWidth = 10.dp,
-                modifier = Modifier.size(276.dp),
-            ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+            if (isVisualOnly) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
                 ) {
                     Text(
-                        text = phaseTitle,
-                        color = fgColor.copy(alpha = 0.82f),
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontSize = 19.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        ),
-                    )
-                    val clockFontSize = if (clockText.length > 5) 50.sp else 70.sp
-                    Text(
-                        text = clockText,
-                        color = fgColor,
-                        fontSize = clockFontSize,
-                        fontWeight = FontWeight.ExtraBold,
-                        style = MaterialTheme.typography.displayLarge.copy(fontFeatureSettings = "tnum"),
-                        maxLines = 1,
-                        textAlign = TextAlign.Center,
-                    )
-                    Text(
-                        text = "总剩余 $totalRemText",
-                        color = fgColor.copy(alpha = 0.75f),
-                        style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                        text = "纯视觉计时",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
                     )
                 }
             }
 
-            // Set progress indicator
+            // Floating white dial housing the colored progress ring
+            Box(
+                modifier = Modifier
+                    .size(292.dp)
+                    .shadow(
+                        elevation = 14.dp,
+                        shape = CircleShape,
+                        ambientColor = atmosphere.accent.copy(alpha = 0.14f),
+                        spotColor = atmosphere.accent.copy(alpha = 0.22f),
+                    )
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surface),
+                contentAlignment = Alignment.Center,
+            ) {
+                CircularCountdownRing(
+                    progress = phaseProgress,
+                    color = atmosphere.accent,
+                    strokeWidth = 10.dp,
+                    modifier = Modifier.size(264.dp),
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        // Colored phase pill badge
+                        Surface(
+                            shape = CircleShape,
+                            color = atmosphere.badgeBg,
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(atmosphere.accent),
+                                )
+                                Text(
+                                    text = phaseTitle,
+                                    color = atmosphere.badgeFg,
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                )
+                            }
+                        }
+
+                        val clockFontSize = if (clockText.length > 5) 48.sp else 66.sp
+                        Text(
+                            text = clockText,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontSize = clockFontSize,
+                            fontWeight = FontWeight.ExtraBold,
+                            style = MaterialTheme.typography.displayLarge.copy(fontFeatureSettings = "tnum"),
+                            maxLines = 1,
+                            textAlign = TextAlign.Center,
+                        )
+
+                        Text(
+                            text = "总剩余 $totalRemText",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                        )
+                    }
+                }
+            }
+
+            // Set dots or slim bar
             if (snapshot.sets <= 12) {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(9.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     for (setIdx in 1..snapshot.sets) {
-                        val filled = when {
-                            setIdx <= runtimeState.completedSets -> 1f
-                            setIdx == runtimeState.currentSet && runtimeState.effectivePhase == TimerPhase.WORK -> 0.85f
-                            else -> 0.25f
+                        val isDone = setIdx <= runtimeState.completedSets
+                        val isCurrent = setIdx == runtimeState.currentSet && runtimeState.effectivePhase == TimerPhase.WORK
+                        val dotColor = when {
+                            isDone -> atmosphere.accent
+                            isCurrent -> atmosphere.accent.copy(alpha = 0.65f)
+                            else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)
                         }
-                        val dotSize = if (setIdx == runtimeState.currentSet && runtimeState.effectivePhase == TimerPhase.WORK) 12.dp else 9.dp
                         Box(
                             modifier = Modifier
-                                .size(dotSize)
+                                .size(if (isCurrent) 11.dp else 8.dp)
                                 .clip(CircleShape)
-                                .background(fgColor.copy(alpha = filled)),
+                                .background(dotColor),
                         )
                     }
                 }
@@ -385,28 +515,35 @@ private fun ActiveExecutionContent(
                 LinearProgressIndicator(
                     progress = { progress },
                     modifier = Modifier
-                        .fillMaxWidth(0.7f)
+                        .fillMaxWidth(0.68f)
                         .height(6.dp)
                         .clip(CircleShape),
-                    color = fgColor,
-                    trackColor = fgColor.copy(alpha = 0.24f),
+                    color = atmosphere.accent,
+                    trackColor = atmosphere.accent.copy(alpha = 0.16f),
                 )
             }
 
-            Text(
-                text = TimerEngineMath.nextPhaseLabel(runtimeState),
-                color = fgColor.copy(alpha = 0.9f),
-                style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp),
-                textAlign = TextAlign.Center,
-            )
+            // Soft white next-up pill
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
+            ) {
+                Text(
+                    text = TimerEngineMath.nextPhaseLabel(runtimeState),
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.82f),
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 9.dp),
+                    textAlign = TextAlign.Center,
+                )
+            }
         }
 
-        // Bottom sleek tactile circular controls (TickTick Pomodoro feel)
+        // Bottom sleek tactile circular controls
         if (runtimeState.phase.isRunning) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 12.dp),
+                    .padding(bottom = 14.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -414,18 +551,20 @@ private fun ActiveExecutionContent(
                     icon = Icons.Default.Replay,
                     label = "重置",
                     circleSize = 58.dp,
-                    containerColor = fgColor.copy(alpha = 0.16f),
-                    iconTint = fgColor,
-                    labelColor = fgColor.copy(alpha = 0.85f),
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    iconTint = MaterialTheme.colorScheme.onSurface,
+                    labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    shadowColor = Color(0x18B88D5E),
                     onClick = onRequestReset,
                 )
                 CircleControlAction(
                     icon = Icons.Default.Pause,
                     label = "暂停",
                     circleSize = 76.dp,
-                    containerColor = fgColor,
-                    iconTint = if (fgColor == Color.White) Color(0xFF1F2937) else Color.White,
-                    labelColor = fgColor,
+                    containerColor = atmosphere.accent,
+                    iconTint = Color.White,
+                    labelColor = MaterialTheme.colorScheme.onBackground,
+                    shadowColor = atmosphere.accent.copy(alpha = 0.45f),
                     onClick = onPause,
                 )
             }
@@ -433,7 +572,7 @@ private fun ActiveExecutionContent(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 12.dp),
+                    .padding(bottom = 14.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -441,27 +580,30 @@ private fun ActiveExecutionContent(
                     icon = Icons.Default.Replay,
                     label = "重新开始",
                     circleSize = 56.dp,
-                    containerColor = Color.White.copy(alpha = 0.16f),
-                    iconTint = Color.White,
-                    labelColor = Color.White.copy(alpha = 0.85f),
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    iconTint = MaterialTheme.colorScheme.onSurface,
+                    labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    shadowColor = Color(0x18B88D5E),
                     onClick = onRequestReset,
                 )
                 CircleControlAction(
                     icon = Icons.Default.PlayArrow,
                     label = "继续",
                     circleSize = 76.dp,
-                    containerColor = PhaseColors.WorkBg,
+                    containerColor = BrandColors.Orange,
                     iconTint = Color.White,
-                    labelColor = Color.White,
+                    labelColor = MaterialTheme.colorScheme.onBackground,
+                    shadowColor = BrandColors.Orange.copy(alpha = 0.45f),
                     onClick = onResume,
                 )
                 CircleControlAction(
                     icon = Icons.Default.Stop,
                     label = "结束",
                     circleSize = 56.dp,
-                    containerColor = Color(0xFFEF4444).copy(alpha = 0.25f),
-                    iconTint = Color(0xFFFCA5A5),
-                    labelColor = Color(0xFFFCA5A5),
+                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                    iconTint = MaterialTheme.colorScheme.error,
+                    labelColor = MaterialTheme.colorScheme.error,
+                    shadowColor = Color(0x14D93829),
                     onClick = onRequestFinishEarly,
                 )
             }
@@ -477,6 +619,7 @@ private fun CircleControlAction(
     containerColor: Color,
     iconTint: Color,
     labelColor: Color,
+    shadowColor: Color,
     onClick: () -> Unit,
 ) {
     Column(
@@ -486,6 +629,12 @@ private fun CircleControlAction(
         Box(
             modifier = Modifier
                 .size(circleSize)
+                .shadow(
+                    elevation = 8.dp,
+                    shape = CircleShape,
+                    ambientColor = shadowColor,
+                    spotColor = shadowColor,
+                )
                 .clip(CircleShape)
                 .background(containerColor)
                 .clickable(onClick = onClick),
@@ -495,13 +644,13 @@ private fun CircleControlAction(
                 imageVector = icon,
                 contentDescription = label,
                 tint = iconTint,
-                modifier = Modifier.size(circleSize * 0.45f),
+                modifier = Modifier.size(circleSize * 0.44f),
             )
         }
         Text(
             text = label,
             color = labelColor,
-            style = MaterialTheme.typography.labelLarge,
+            style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
         )
     }
 }
@@ -513,6 +662,7 @@ private fun FinishedContent(
     totalWorkSec: Long,
     totalRestSec: Long,
     totalDurationSec: Long,
+    atmosphere: PhaseAtmosphere,
     onRestart: () -> Unit,
     onBackToList: () -> Unit,
 ) {
@@ -521,49 +671,78 @@ private fun FinishedContent(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(20.dp))
 
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.fillMaxWidth(),
         ) {
+            Box(
+                modifier = Modifier
+                    .size(78.dp)
+                    .shadow(
+                        elevation = 10.dp,
+                        shape = CircleShape,
+                        ambientColor = atmosphere.accent.copy(alpha = 0.28f),
+                        spotColor = atmosphere.accent.copy(alpha = 0.4f),
+                    )
+                    .clip(CircleShape)
+                    .background(atmosphere.accent),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Check,
+                    contentDescription = "全部完成",
+                    tint = Color.White,
+                    modifier = Modifier.size(40.dp),
+                )
+            }
+
+            Spacer(Modifier.height(4.dp))
             Text(
                 text = "全部完成",
-                color = Color.White,
-                fontSize = 38.sp,
+                color = MaterialTheme.colorScheme.onBackground,
+                fontSize = 32.sp,
                 fontWeight = FontWeight.ExtraBold,
             )
             Text(
                 text = presetName,
-                color = Color.White.copy(alpha = 0.88f),
-                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.titleMedium,
             )
 
-            Spacer(Modifier.height(8.dp))
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(24.dp),
-                color = Color.White.copy(alpha = 0.14f),
+            Spacer(Modifier.height(10.dp))
+            TickCard(
+                cornerRadius = 24.dp,
+                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 18.dp),
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(22.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    SummaryMetricRow("完成组数", "$completedSets/$completedSets 组")
-                    SummaryMetricRow("动作总时长", TimerEngineMath.formatClock(totalWorkSec))
-                    SummaryMetricRow("休息总时长", TimerEngineMath.formatClock(totalRestSec))
-                    SummaryMetricRow("总计时时长", TimerEngineMath.formatClock(totalDurationSec))
-                }
+                SummaryMetricRow("完成组数", "$completedSets/$completedSets 组", highlight = true, accent = atmosphere.accent)
+                HorizontalDivider(
+                    modifier = Modifier.padding(vertical = 12.dp),
+                    thickness = 0.5.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant,
+                )
+                SummaryMetricRow("动作总时长", TimerEngineMath.formatClock(totalWorkSec))
+                HorizontalDivider(
+                    modifier = Modifier.padding(vertical = 12.dp),
+                    thickness = 0.5.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant,
+                )
+                SummaryMetricRow("休息总时长", TimerEngineMath.formatClock(totalRestSec))
+                HorizontalDivider(
+                    modifier = Modifier.padding(vertical = 12.dp),
+                    thickness = 0.5.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant,
+                )
+                SummaryMetricRow("总计时时长", TimerEngineMath.formatClock(totalDurationSec))
             }
         }
 
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(bottom = 10.dp),
+                .padding(bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Button(
@@ -572,29 +751,38 @@ private fun FinishedContent(
                     .fillMaxWidth()
                     .height(54.dp),
                 shape = RoundedCornerShape(27.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = Color.White,
-                    contentColor = PhaseColors.FinishedBg,
-                ),
             ) {
                 Text("再来一次", fontSize = 17.sp, fontWeight = FontWeight.Bold)
             }
-            OutlinedButton(
-                onClick = onBackToList,
+            Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(50.dp),
+                    .height(50.dp)
+                    .clip(RoundedCornerShape(25.dp))
+                    .clickable(onClick = onBackToList),
                 shape = RoundedCornerShape(25.dp),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                color = MaterialTheme.colorScheme.surface,
             ) {
-                Text("返回列表", fontSize = 16.sp)
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        text = "返回列表",
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
     }
 }
 
 @Composable
-private fun SummaryMetricRow(label: String, value: String) {
+private fun SummaryMetricRow(
+    label: String,
+    value: String,
+    highlight: Boolean = false,
+    accent: Color = MaterialTheme.colorScheme.primary,
+) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -602,13 +790,14 @@ private fun SummaryMetricRow(label: String, value: String) {
     ) {
         Text(
             text = label,
-            color = Color.White.copy(alpha = 0.85f),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodyLarge,
         )
         Text(
             text = value,
-            color = Color.White,
+            color = if (highlight) accent else MaterialTheme.colorScheme.onSurface,
             style = MaterialTheme.typography.titleLarge.copy(
+                fontSize = 19.sp,
                 fontWeight = FontWeight.Bold,
                 fontFeatureSettings = "tnum",
             ),
