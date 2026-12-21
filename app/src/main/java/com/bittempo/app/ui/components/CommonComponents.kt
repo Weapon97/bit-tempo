@@ -58,8 +58,9 @@ fun ActiveTimerBanner(
 
     val phaseText = when (runtimeState.phase) {
         TimerPhase.PREPARE -> "准备中"
-        TimerPhase.WORK -> "动作中"
-        TimerPhase.REST -> "休息中"
+        TimerPhase.WORK -> "${snap.effectiveWorkLabel}中"
+        TimerPhase.REST -> "${snap.effectiveRestLabel}中"
+        TimerPhase.COOLDOWN -> "冷身中"
         TimerPhase.PAUSED -> "已暂停"
         else -> ""
     }

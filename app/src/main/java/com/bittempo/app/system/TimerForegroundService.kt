@@ -144,8 +144,9 @@ class TimerForegroundService : Service() {
         val isFreeRepsWork = snap != null && snap.isFreeRepsMode && state.phase == TimerPhase.WORK
         val phaseName = when (state.phase) {
             TimerPhase.PREPARE -> "准备"
-            TimerPhase.WORK -> if (isFreeRepsWork) "自由按次" else "动作"
-            TimerPhase.REST -> "休息"
+            TimerPhase.WORK -> if (isFreeRepsWork) "自由按次" else (snap?.effectiveWorkLabel ?: "动作")
+            TimerPhase.REST -> snap?.effectiveRestLabel ?: "休息"
+            TimerPhase.COOLDOWN -> "冷身"
             TimerPhase.PAUSED -> "已暂停"
             else -> "计时"
         }

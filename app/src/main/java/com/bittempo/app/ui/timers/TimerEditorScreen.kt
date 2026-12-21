@@ -76,6 +76,7 @@ private enum class TimerParamSheet {
     WORK,
     REPS,
     REST,
+    COOLDOWN,
     SETS,
 }
 
@@ -125,6 +126,12 @@ fun TimerEditorScreen(
     var stepCustomized by remember(existingPreset?.id) { mutableStateOf(existingPreset != null) }
 
     var restSec by remember(existingPreset?.id) { mutableIntStateOf(existingPreset?.restSec ?: 60) }
+    var cooldownSec by remember(existingPreset?.id) { mutableIntStateOf(existingPreset?.cooldownSec ?: 0) }
+    var workLabel by remember(existingPreset?.id) { mutableStateOf(existingPreset?.workLabel ?: "动作") }
+    var restLabel by remember(existingPreset?.id) { mutableStateOf(existingPreset?.restLabel ?: "休息") }
+    var voiceAnnounceEnabled by remember(existingPreset?.id) {
+        mutableStateOf(existingPreset?.voiceAnnounceEnabled ?: false)
+    }
     var sets by remember(existingPreset?.id) { mutableIntStateOf(existingPreset?.sets ?: 5) }
     var soundEnabled by remember(existingPreset?.id) {
         mutableStateOf(existingPreset?.soundEnabled ?: settings.defaultTimerSound)
@@ -170,10 +177,14 @@ fun TimerEditorScreen(
             progressionStep = progressionStep.coerceIn(1, 300),
             maxTargetValue = maxTargetValue?.takeIf { it >= 1 },
             tempoEnabled = tempoEnabled,
+            workLabel = workLabel.trim().ifEmpty { "动作" }.take(10),
+            restLabel = restLabel.trim().ifEmpty { "休息" }.take(10),
+            cooldownSec = cooldownSec.coerceIn(0, 3600),
+            voiceAnnounceEnabled = voiceAnnounceEnabled,
         )
     }
 
-    val previewPreset = remember(prepareSec, workSec, restSec, sets, taskType, exerciseMode, targetReps, repPrepSec, repActionSec, tempoEnabled) {
+    val previewPreset = remember(prepareSec, workSec, restSec, cooldownSec, sets, taskType, exerciseMode, targetReps, repPrepSec, repActionSec, tempoEnabled) {
         TimerPreset(
             prepareSec = prepareSec,
             workSec = workSec,
@@ -184,6 +195,7 @@ fun TimerEditorScreen(
             targetReps = targetReps,
             tempoConfig = TempoConfig(repPrepSec = repPrepSec, repActionSec = repActionSec),
             tempoEnabled = tempoEnabled,
+            cooldownSec = cooldownSec,
         )
     }
     val totalWork = previewPreset.totalWorkSec
@@ -365,7 +377,7 @@ fun TimerEditorScreen(
                         )
                     } else {
                         ParamMetricTile(
-                            title = "动作",
+                            title = workLabel.trim().ifEmpty { "动作" },
                             value = TimerEngineMath.formatClock(workSec.toLong()),
                             caption = "每组持续",
                             dotColor = PhaseColors.WorkBg,
@@ -379,8 +391,8 @@ fun TimerEditorScreen(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     ParamMetricTile(
-                        title = "休息",
-                        value = if (restSec == 0) "不休息" else TimerEngineMath.formatClock(restSec.toLong()),
+                        title = restLabel.trim().ifEmpty { "休息" },
+                        value = if (restSec == 0) "不${restLabel.trim().ifEmpty { "休息" }}" else TimerEngineMath.formatClock(restSec.toLong()),
                         caption = "组间执行",
                         dotColor = PhaseColors.RestBg,
                         onClick = { activeSheet = TimerParamSheet.REST },
@@ -534,6 +546,110 @@ fun TimerEditorScreen(
                 }
             }
 
+            // Running / Phase enhancements card (WORKOUT only, completely hidden for LIFE)
+            AnimatedVisibility(visible = isWorkout) {
+                TickCard(contentPadding = PaddingValues(18.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("阶段文案、冷身与语音", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                text = "快慢跑可一键套用「快跑 / 慢跑」，并开启耳机阶段播报",
+                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        val labelPresets = listOf(
+                            "动作" to "休息",
+                            "快跑" to "慢跑",
+                            "冲刺" to "慢走",
+                            "发力" to "放松",
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            labelPresets.forEach { (w, r) ->
+                                SoftPill(
+                                    label = "$w / $r",
+                                    selected = workLabel == w && restLabel == r,
+                                    onClick = {
+                                        workLabel = w
+                                        restLabel = r
+                                        if (w == "快跑" || w == "冲刺") {
+                                            voiceAnnounceEnabled = true
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            OutlinedTextField(
+                                value = workLabel,
+                                onValueChange = { workLabel = it.take(10) },
+                                label = { Text("主阶段名") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f),
+                            )
+                            OutlinedTextField(
+                                value = restLabel,
+                                onValueChange = { restLabel = it.take(10) },
+                                label = { Text("休息阶段名") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { activeSheet = TimerParamSheet.COOLDOWN }
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column {
+                                Text("冷身 / 收尾", style = MaterialTheme.typography.bodyLarge)
+                                Text(
+                                    text = "末组结束后追加缓冲倒计时（如慢走拉伸）",
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Text(
+                                text = if (cooldownSec == 0) "不冷身" else TimerEngineMath.formatClock(cooldownSec.toLong()),
+                                style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                                color = if (cooldownSec > 0) PhaseColors.CooldownBg else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("阶段切换语音播报", style = MaterialTheme.typography.bodyLarge)
+                                Text(
+                                    text = "播报组数、阶段名与时长（听歌时自动压低音量）",
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            TickSwitch(
+                                checked = voiceAnnounceEnabled,
+                                onCheckedChange = { voiceAnnounceEnabled = it },
+                            )
+                        }
+                    }
+                }
+            }
+
             // Live rhythm + total duration summary card
             TickCard(
                 containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
@@ -551,10 +667,13 @@ fun TimerEditorScreen(
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
                         )
                         Text(
-                            text = if (isRepsMode && !tempoEnabled) {
-                                "动作不限时 · 休息 ${TimerEngineMath.formatClock(totalRest)}"
-                            } else {
-                                "动作 ${TimerEngineMath.formatClock(totalWork)} · 休息 ${TimerEngineMath.formatClock(totalRest)}"
+                            text = buildString {
+                                if (isRepsMode && !tempoEnabled) {
+                                    append("动作不限时 · ${restLabel.trim().ifEmpty { "休息" }} ${TimerEngineMath.formatClock(totalRest)}")
+                                } else {
+                                    append("${workLabel.trim().ifEmpty { "动作" }} ${TimerEngineMath.formatClock(totalWork)} · ${restLabel.trim().ifEmpty { "休息" }} ${TimerEngineMath.formatClock(totalRest)}")
+                                }
+                                if (cooldownSec > 0) append(" · 冷身 ${TimerEngineMath.formatClock(cooldownSec.toLong())}")
                             },
                             style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
                             color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f),
@@ -655,13 +774,23 @@ fun TimerEditorScreen(
                     onDone = { activeSheet = null },
                 )
                 TimerParamSheet.REST -> DurationSheetContent(
-                    title = "休息时间",
-                    subtitle = "仅在组间执行，最后一组完成后直接结束",
+                    title = "${restLabel.trim().ifEmpty { "休息" }}时间",
+                    subtitle = "仅在组间执行，最后一组完成后直接结束或进入冷身",
                     seconds = restSec,
                     minSec = 0,
                     maxSec = 86400,
-                    quickPresets = listOf(0, 15, 30, 45, 60, 120, 300),
+                    quickPresets = listOf(0, 15, 30, 45, 60, 120, 180, 300),
                     onChange = { restSec = it },
+                    onDone = { activeSheet = null },
+                )
+                TimerParamSheet.COOLDOWN -> DurationSheetContent(
+                    title = "冷身 / 收尾时间",
+                    subtitle = "末组完成后执行一次，设为 0 则直接结算",
+                    seconds = cooldownSec,
+                    minSec = 0,
+                    maxSec = 3600,
+                    quickPresets = listOf(0, 60, 120, 180, 300, 600),
+                    onChange = { cooldownSec = it },
                     onDone = { activeSheet = null },
                 )
                 TimerParamSheet.SETS -> SetsSheetContent(

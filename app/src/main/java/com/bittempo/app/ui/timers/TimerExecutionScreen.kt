@@ -116,6 +116,12 @@ private fun rememberPhaseAtmosphere(phase: TimerPhase, darkTheme: Boolean): Phas
                 badgeBg = Color(0xFFDBEAFE),
                 badgeFg = Color(0xFF1D4ED8),
             )
+            TimerPhase.COOLDOWN -> PhaseAtmosphere(
+                canvasBg = Color(0xFFECFEFF),
+                accent = Color(0xFF0D9488),
+                badgeBg = Color(0xFFCCFBF1),
+                badgeFg = Color(0xFF0F766E),
+            )
             TimerPhase.PAUSED, TimerPhase.IDLE -> PhaseAtmosphere(
                 canvasBg = Color(0xFFF5F2EC),
                 accent = Color(0xFF8C8883),
@@ -148,6 +154,12 @@ private fun rememberPhaseAtmosphere(phase: TimerPhase, darkTheme: Boolean): Phas
                 accent = Color(0xFF60A5FA),
                 badgeBg = Color(0xFF1B2E4B),
                 badgeFg = Color(0xFFBFDBFE),
+            )
+            TimerPhase.COOLDOWN -> PhaseAtmosphere(
+                canvasBg = Color(0xFF102022),
+                accent = Color(0xFF2DD4BF),
+                badgeBg = Color(0xFF134E4A),
+                badgeFg = Color(0xFF99F6E4),
             )
             TimerPhase.PAUSED, TimerPhase.IDLE -> PhaseAtmosphere(
                 canvasBg = Color(0xFF1B1917),
@@ -421,22 +433,24 @@ private fun ActiveExecutionContent(
     }
 
     val phaseTitle = when (runtimeState.phase) {
-        TimerPhase.PREPARE -> "准备"
+        TimerPhase.PREPARE -> if (snapshot.prepareSec >= 60) "热身准备" else "准备"
         TimerPhase.WORK -> when {
             isFreeRepsWork -> "自由按次"
             repProgress != null -> if (repProgress.subPhase == TempoSubPhase.PREP) {
                 "准备 · ${repProgress.subPhaseRemainingSec}s"
             } else {
-                "动作 · ${repProgress.subPhaseRemainingSec}s"
+                "${snapshot.effectiveWorkLabel} · ${repProgress.subPhaseRemainingSec}s"
             }
-            else -> "动作"
+            else -> snapshot.effectiveWorkLabel
         }
-        TimerPhase.REST -> "休息"
+        TimerPhase.REST -> snapshot.effectiveRestLabel
+        TimerPhase.COOLDOWN -> "冷身"
         TimerPhase.PAUSED -> {
             val orig = when (runtimeState.pausedFromPhase) {
                 TimerPhase.PREPARE -> "准备"
-                TimerPhase.WORK -> if (snapshot.isFreeRepsMode) "自由按次" else "动作"
-                TimerPhase.REST -> "休息"
+                TimerPhase.WORK -> if (snapshot.isFreeRepsMode) "自由按次" else snapshot.effectiveWorkLabel
+                TimerPhase.REST -> snapshot.effectiveRestLabel
+                TimerPhase.COOLDOWN -> "冷身"
                 else -> ""
             }
             "已暂停 · $orig"
@@ -447,6 +461,7 @@ private fun ActiveExecutionContent(
     val setHeader = when (runtimeState.effectivePhase) {
         TimerPhase.PREPARE -> "共 ${snapshot.sets} 组"
         TimerPhase.REST -> "已完成 ${runtimeState.completedSets}/${snapshot.sets} 组"
+        TimerPhase.COOLDOWN -> "冷身收尾"
         else -> "第 ${runtimeState.currentSet}/${snapshot.sets} 组"
     }
 
@@ -996,6 +1011,10 @@ private fun presetFromSnapshot(snapshot: TimerRunSnapshot): TimerPreset = TimerP
     progressionStep = snapshot.progressionStep,
     maxTargetValue = snapshot.maxTargetValue,
     tempoEnabled = snapshot.tempoEnabled,
+    workLabel = snapshot.workLabel,
+    restLabel = snapshot.restLabel,
+    cooldownSec = snapshot.cooldownSec,
+    voiceAnnounceEnabled = snapshot.voiceAnnounceEnabled,
 )
 
 @Composable

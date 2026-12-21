@@ -639,10 +639,15 @@ fun AlarmEditorScreen(
                     items(presets, key = { it.id }) { preset ->
                         val rowSubtitle = if (preset.isWorkout) {
                             buildList {
-                                add(WorkoutProgressionEngine.formatTargetSummary(preset))
-                                if (preset.isFreeRepsMode) add("自由按次")
-                                else if (preset.isTempoRepsMode) add("节拍 ${preset.tempoConfig.formatCompact()}")
-                                if (preset.restSec > 0) add("休 ${TimerEngineMath.formatCompactDuration(preset.restSec)}")
+                                if (preset.isRepsMode) {
+                                    add(WorkoutProgressionEngine.formatTargetSummary(preset))
+                                    if (preset.isFreeRepsMode) add("自由按次")
+                                    else if (preset.isTempoRepsMode) add("节拍 ${preset.tempoConfig.formatCompact()}")
+                                } else {
+                                    add("${preset.sets}组 × ${preset.effectiveWorkLabel} ${TimerEngineMath.formatCompactDuration(preset.workSec)}")
+                                }
+                                if (preset.restSec > 0) add("${preset.effectiveRestLabel} ${TimerEngineMath.formatCompactDuration(preset.restSec)}")
+                                if (preset.cooldownSec > 0) add("冷身 ${TimerEngineMath.formatCompactDuration(preset.cooldownSec)}")
                             }.joinToString(" · ")
                         } else {
                             "动作 ${TimerEngineMath.formatDurationChinese(preset.workSec.toLong())} · 休息 ${TimerEngineMath.formatDurationChinese(preset.restSec.toLong())} · ${preset.sets} 组"

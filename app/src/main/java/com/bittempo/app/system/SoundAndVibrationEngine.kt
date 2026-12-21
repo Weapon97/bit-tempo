@@ -100,7 +100,8 @@ class SoundAndVibrationEngine(private val context: Context) {
         File(context.cacheDir, "cues_v3").deleteRecursively()
         File(context.cacheDir, "cues_v4_gym").deleteRecursively()
         File(context.cacheDir, "cues_v5_classic").deleteRecursively()
-        val dir = File(context.cacheDir, "cues_v6_tempo").apply { mkdirs() }
+        File(context.cacheDir, "cues_v6_tempo").deleteRecursively()
+        val dir = File(context.cacheDir, "cues_v7_phase").apply { mkdirs() }
 
         val pcmMap: Map<TimerCue, ShortArray> = mapOf(
             // Soft clean classic ready pip (C5)
@@ -111,6 +112,8 @@ class SoundAndVibrationEngine(private val context: Context) {
             TimerCue.WORK_START to buildSportsWhistle(),
             // Authentic brass boxing ring bell "DING!!" -> Rest!
             TimerCue.REST_START to buildSingleBoxingBell(),
+            // Calm soothing two-note descending chime -> Cooldown!
+            TimerCue.COOLDOWN_START to buildCooldownChime(),
             // Classic end-of-match triple boxing bell "DING-DING-DING!!"
             TimerCue.FINISHED to buildTripleBoxingBell(),
             // Subtle clean UI tap for pause / resume
@@ -176,25 +179,36 @@ class SoundAndVibrationEngine(private val context: Context) {
             focusMode = focusMode,
             suppressBecauseAlarmRinging = false,
         )
-        if (cue == TimerCue.WORK_START &&
-            snapshot.isRepsMode &&
-            snapshot.tempoCueMode == TempoCueMode.VOICE &&
+        val shouldAnnouncePhase = snapshot.voiceAnnounceEnabled ||
+            (cue == TimerCue.WORK_START && snapshot.isTempoRepsMode && snapshot.tempoCueMode == TempoCueMode.VOICE)
+        if (shouldAnnouncePhase &&
             shouldSound &&
             ttsReady &&
             !speechText.isNullOrBlank()
         ) {
-            scope.launch {
-                delay(320L)
-                speakTempo(speechText, requestDuckFocus = (focusMode == AudioFocusMode.DUCK))
+            val announceDelayMs = when (cue) {
+                TimerCue.PREPARE_START -> 160L
+                TimerCue.WORK_START -> 360L
+                TimerCue.REST_START -> 420L
+                TimerCue.COOLDOWN_START -> 460L
+                TimerCue.FINISHED -> 620L
+                else -> 0L
+            }
+            val holdMs = if (snapshot.voiceAnnounceEnabled) 2400L else 900L
+            if (announceDelayMs > 0L) {
+                scope.launch {
+                    delay(announceDelayMs)
+                    speakTempo(speechText, requestDuckFocus = (focusMode == AudioFocusMode.DUCK), duckHoldMs = holdMs)
+                }
             }
         }
     }
 
-    private fun speakTempo(text: String, requestDuckFocus: Boolean) {
+    private fun speakTempo(text: String, requestDuckFocus: Boolean, duckHoldMs: Long = 900L) {
         val engine = tts ?: return
         if (!ttsReady) return
         if (requestDuckFocus) {
-            requestTransientDuckFocus(900L)
+            requestTransientDuckFocus(duckHoldMs)
         }
         runCatching {
             engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "tempo_${System.nanoTime()}")
@@ -282,6 +296,7 @@ class SoundAndVibrationEngine(private val context: Context) {
             TimerCue.COUNTDOWN_TICK -> VibrationEffect.createOneShot(45, 160)
             TimerCue.WORK_START -> VibrationEffect.createOneShot(340, VibrationEffect.DEFAULT_AMPLITUDE)
             TimerCue.REST_START -> VibrationEffect.createWaveform(longArrayOf(0, 110, 80, 110), -1)
+            TimerCue.COOLDOWN_START -> VibrationEffect.createOneShot(140, 150)
             TimerCue.FINISHED -> VibrationEffect.createWaveform(longArrayOf(0, 130, 75, 130, 75, 250), -1)
             TimerCue.TEMPO_REP_PREP -> VibrationEffect.createOneShot(30, 110)
             TimerCue.TEMPO_REP_ACTION -> VibrationEffect.createOneShot(55, 190)
@@ -380,6 +395,36 @@ class SoundAndVibrationEngine(private val context: Context) {
             buf[i] = ((whistleCore + breath) * attack * release).toFloat()
         }
         return finalizeBuffer(buf, targetPeak = 0.64f)
+    }
+
+    /**
+     * Calm two-note descending chime (E5 -> C5) for COOLDOWN start.
+     */
+    private fun buildCooldownChime(): ShortArray {
+        val totalMs = 520
+        val buf = FloatArray((sampleRate * totalMs) / 1000)
+        val notes = listOf(Triple(659.25, 0, 260), Triple(523.25, 180, 340))
+        val attackSamples = (sampleRate * 10) / 1000
+        val releaseSamples = (sampleRate * 60) / 1000
+
+        for ((freq, startMs, durMs) in notes) {
+            val startIdx = (sampleRate * startMs) / 1000
+            val length = (sampleRate * durMs) / 1000
+            for (i in 0 until length) {
+                val outIdx = startIdx + i
+                if (outIdx >= buf.size) break
+                val t = i.toDouble() / sampleRate
+                val attack = if (i < attackSamples) 0.5 * (1.0 - cos(PI * i / attackSamples)) else 1.0
+                val release = if (i > length - releaseSamples) {
+                    0.5 * (1.0 - cos(PI * (length - i) / releaseSamples))
+                } else {
+                    1.0
+                }
+                val tone = sin(2.0 * PI * freq * t) * 0.88 + sin(2.0 * PI * (freq * 2.0) * t) * 0.12
+                buf[outIdx] += (tone * attack * release * exp(-3.0 * t)).toFloat()
+            }
+        }
+        return finalizeBuffer(buf, targetPeak = 0.72f)
     }
 
     /**

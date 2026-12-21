@@ -32,6 +32,10 @@ data class TimerPresetEntity(
     val progressionStep: Int = 5,
     val maxTargetValue: Int? = null,
     val tempoEnabled: Boolean = true,
+    val workLabel: String = "动作",
+    val restLabel: String = "休息",
+    val cooldownSec: Int = 0,
+    val voiceAnnounceEnabled: Boolean = false,
 ) {
     fun toDomain(): TimerPreset = TimerPreset(
         id = id,
@@ -58,6 +62,10 @@ data class TimerPresetEntity(
         progressionStep = progressionStep.coerceIn(1, 300),
         maxTargetValue = maxTargetValue?.takeIf { it >= 1 },
         tempoEnabled = tempoEnabled,
+        workLabel = workLabel.trim().ifEmpty { "动作" }.take(10),
+        restLabel = restLabel.trim().ifEmpty { "休息" }.take(10),
+        cooldownSec = cooldownSec.coerceIn(0, 3600),
+        voiceAnnounceEnabled = voiceAnnounceEnabled,
     )
 
     companion object {
@@ -84,6 +92,10 @@ data class TimerPresetEntity(
             progressionStep = preset.progressionStep.coerceIn(1, 300),
             maxTargetValue = preset.maxTargetValue?.takeIf { it >= 1 },
             tempoEnabled = preset.tempoEnabled,
+            workLabel = preset.workLabel.trim().ifEmpty { "动作" }.take(10),
+            restLabel = preset.restLabel.trim().ifEmpty { "休息" }.take(10),
+            cooldownSec = preset.cooldownSec.coerceIn(0, 3600),
+            voiceAnnounceEnabled = preset.voiceAnnounceEnabled,
         )
     }
 }

@@ -38,6 +38,8 @@ object PhaseColors {
     val WorkFg = Color(0xFFFFFFFF)
     val RestBg = Color(0xFF2563EB)
     val RestFg = Color(0xFFFFFFFF)
+    val CooldownBg = Color(0xFF0D9488)
+    val CooldownFg = Color(0xFFFFFFFF)
     val PausedBg = Color(0xFF8C8883)
     val PausedFg = Color(0xFFFFFFFF)
     val FinishedBg = Color(0xFF16A34A)

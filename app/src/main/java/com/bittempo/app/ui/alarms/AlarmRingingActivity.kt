@@ -322,10 +322,10 @@ private fun RingingAlarmCard(
                         style = MaterialTheme.typography.titleLarge,
                     )
                     val specLine = when {
-                        preset.isFreeRepsMode -> "目标 ${preset.targetReps} 次（自由按次）/ 休息 ${TimerEngineMath.formatDurationChinese(preset.restSec.toLong())} / ${preset.sets} 组"
-                        preset.isTempoRepsMode -> "目标 ${preset.targetReps} 次（节拍 ${preset.tempoConfig.formatCompact()}）/ 休息 ${TimerEngineMath.formatDurationChinese(preset.restSec.toLong())} / ${preset.sets} 组"
-                        else -> "动作 ${TimerEngineMath.formatDurationChinese(preset.workSec.toLong())} / 休息 ${TimerEngineMath.formatDurationChinese(preset.restSec.toLong())} / ${preset.sets} 组"
-                    }
+                        preset.isFreeRepsMode -> "目标 ${preset.targetReps} 次（自由按次）/ ${preset.effectiveRestLabel} ${TimerEngineMath.formatDurationChinese(preset.restSec.toLong())} / ${preset.sets} 组"
+                        preset.isTempoRepsMode -> "目标 ${preset.targetReps} 次（节拍 ${preset.tempoConfig.formatCompact()}）/ ${preset.effectiveRestLabel} ${TimerEngineMath.formatDurationChinese(preset.restSec.toLong())} / ${preset.sets} 组"
+                        else -> "${preset.effectiveWorkLabel} ${TimerEngineMath.formatDurationChinese(preset.workSec.toLong())} / ${preset.effectiveRestLabel} ${TimerEngineMath.formatDurationChinese(preset.restSec.toLong())} / ${preset.sets} 组"
+                    } + if (preset.cooldownSec > 0) " + 冷身 ${TimerEngineMath.formatDurationChinese(preset.cooldownSec.toLong())}" else ""
                     Text(
                         text = specLine,
                         color = Color(0xFFD6CFC7),

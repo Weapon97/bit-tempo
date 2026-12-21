@@ -383,4 +383,68 @@ class TimerEngineMathTest {
         step = TimerEngineMath.tick(step.state, 6_000L)
         assertEquals("第2次，准备", step.tempoSpeech)
     }
+
+    @Test
+    fun intervalRunning_customLabelsCooldownAndVoiceAnnouncements() {
+        val snap = TimerRunSnapshot(
+            presetId = 12,
+            presetName = "法特莱克快慢跑",
+            sourceAlarmId = null,
+            prepareSec = 180,
+            workSec = 60,
+            restSec = 120,
+            sets = 2,
+            soundEnabled = true,
+            vibrationEnabled = true,
+            countdownEnabled = true,
+            keepScreenOn = true,
+            taskType = TaskType.WORKOUT,
+            exerciseMode = ExerciseMode.TIME,
+            workLabel = "快跑",
+            restLabel = "慢跑",
+            cooldownSec = 180,
+            voiceAnnounceEnabled = true,
+        )
+        // 180 prep + (60*2 work) + 120 rest + 180 cooldown = 600s
+        assertEquals(600L, snap.totalDurationSec)
+
+        var step = TimerEngineMath.start(snap, nowElapsedMs = 0L, nowWallMs = 0L)
+        assertEquals(TimerPhase.PREPARE, step.state.phase)
+        assertEquals("热身准备，3 分钟", step.tempoSpeech)
+        assertEquals("即将开始第 1 组 · 快跑 1 分钟", TimerEngineMath.nextPhaseLabel(step.state))
+
+        // Enter set 1 WORK (快跑)
+        step = TimerEngineMath.tick(step.state, 180_000L)
+        assertEquals(TimerPhase.WORK, step.state.phase)
+        assertEquals("第1组，快跑，1 分钟", step.tempoSpeech)
+        assertEquals("接下来慢跑 2 分钟", TimerEngineMath.nextPhaseLabel(step.state))
+        assertEquals(420_000L, TimerEngineMath.totalRemainingMs(step.state))
+
+        // Enter REST (慢跑)
+        step = TimerEngineMath.tick(step.state, 240_000L)
+        assertEquals(TimerPhase.REST, step.state.phase)
+        assertEquals("慢跑，2 分钟", step.tempoSpeech)
+        assertEquals("接下来第 2 组 · 快跑 1 分钟", TimerEngineMath.nextPhaseLabel(step.state))
+
+        // Enter final set WORK (快跑)
+        step = TimerEngineMath.tick(step.state, 360_000L)
+        assertEquals(TimerPhase.WORK, step.state.phase)
+        assertEquals("最后一组，快跑，1 分钟", step.tempoSpeech)
+        assertEquals("接下来冷身 3 分钟", TimerEngineMath.nextPhaseLabel(step.state))
+
+        // Enter COOLDOWN (冷身)
+        step = TimerEngineMath.tick(step.state, 420_000L)
+        assertEquals(TimerPhase.COOLDOWN, step.state.phase)
+        assertEquals(TimerCue.COOLDOWN_START, step.cue)
+        assertEquals("进入冷身，3 分钟", step.tempoSpeech)
+        assertEquals("冷身收尾 · 即将完成", TimerEngineMath.nextPhaseLabel(step.state))
+        assertEquals(180_000L, TimerEngineMath.totalRemainingMs(step.state))
+
+        // Finish
+        step = TimerEngineMath.tick(step.state, 600_000L)
+        assertEquals(TimerPhase.FINISHED, step.state.phase)
+        assertEquals(TimerCue.FINISHED, step.cue)
+        assertEquals("训练完成，干得漂亮", step.tempoSpeech)
+        assertEquals(0L, TimerEngineMath.totalRemainingMs(step.state))
+    }
 }

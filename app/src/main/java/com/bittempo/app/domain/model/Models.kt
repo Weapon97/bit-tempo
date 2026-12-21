@@ -142,11 +142,17 @@ data class TimerPreset(
     val progressionStep: Int = 5,
     val maxTargetValue: Int? = null,
     val tempoEnabled: Boolean = true,
+    val workLabel: String = "动作",
+    val restLabel: String = "休息",
+    val cooldownSec: Int = 0,
+    val voiceAnnounceEnabled: Boolean = false,
 ) {
     val isWorkout: Boolean get() = taskType == TaskType.WORKOUT
     val isRepsMode: Boolean get() = isWorkout && exerciseMode == ExerciseMode.REPS
     val isTempoRepsMode: Boolean get() = isRepsMode && tempoEnabled
     val isFreeRepsMode: Boolean get() = isRepsMode && !tempoEnabled
+    val effectiveWorkLabel: String get() = workLabel.trim().ifEmpty { "动作" }
+    val effectiveRestLabel: String get() = restLabel.trim().ifEmpty { "休息" }
     val effectiveWorkSec: Int
         get() = when {
             isTempoRepsMode -> targetReps.coerceAtLeast(1) * tempoConfig.repCycleSec
@@ -155,7 +161,7 @@ data class TimerPreset(
         }
     val totalWorkSec: Long get() = effectiveWorkSec.toLong() * sets.toLong()
     val totalRestSec: Long get() = restSec.toLong() * (sets - 1).coerceAtLeast(0).toLong()
-    val totalDurationSec: Long get() = prepareSec.toLong() + totalWorkSec + totalRestSec
+    val totalDurationSec: Long get() = prepareSec.toLong() + totalWorkSec + totalRestSec + cooldownSec.toLong()
 }
 
 data class TimerRunSnapshot(
@@ -178,11 +184,17 @@ data class TimerRunSnapshot(
     val progressionStep: Int = 5,
     val maxTargetValue: Int? = null,
     val tempoEnabled: Boolean = true,
+    val workLabel: String = "动作",
+    val restLabel: String = "休息",
+    val cooldownSec: Int = 0,
+    val voiceAnnounceEnabled: Boolean = false,
 ) {
     val isWorkout: Boolean get() = taskType == TaskType.WORKOUT
     val isRepsMode: Boolean get() = isWorkout && exerciseMode == ExerciseMode.REPS
     val isTempoRepsMode: Boolean get() = isRepsMode && tempoEnabled
     val isFreeRepsMode: Boolean get() = isRepsMode && !tempoEnabled
+    val effectiveWorkLabel: String get() = workLabel.trim().ifEmpty { "动作" }
+    val effectiveRestLabel: String get() = restLabel.trim().ifEmpty { "休息" }
     val effectiveWorkSec: Int
         get() = when {
             isTempoRepsMode -> targetReps.coerceAtLeast(1) * tempoConfig.repCycleSec
@@ -191,7 +203,7 @@ data class TimerRunSnapshot(
         }
     val totalWorkSec: Long get() = effectiveWorkSec.toLong() * sets.toLong()
     val totalRestSec: Long get() = restSec.toLong() * (sets - 1).coerceAtLeast(0).toLong()
-    val totalDurationSec: Long get() = prepareSec.toLong() + totalWorkSec + totalRestSec
+    val totalDurationSec: Long get() = prepareSec.toLong() + totalWorkSec + totalRestSec + cooldownSec.toLong()
 
     companion object {
         fun fromPreset(preset: TimerPreset, sourceAlarmId: Long? = null): TimerRunSnapshot =
@@ -215,6 +227,10 @@ data class TimerRunSnapshot(
                 progressionStep = preset.progressionStep,
                 maxTargetValue = preset.maxTargetValue,
                 tempoEnabled = preset.tempoEnabled,
+                workLabel = preset.workLabel,
+                restLabel = preset.restLabel,
+                cooldownSec = preset.cooldownSec,
+                voiceAnnounceEnabled = preset.voiceAnnounceEnabled,
             )
     }
 }
@@ -224,11 +240,12 @@ enum class TimerPhase {
     PREPARE,
     WORK,
     REST,
+    COOLDOWN,
     PAUSED,
     FINISHED;
 
     val isRunning: Boolean
-        get() = this == PREPARE || this == WORK || this == REST
+        get() = this == PREPARE || this == WORK || this == REST || this == COOLDOWN
 
     val isActiveTask: Boolean
         get() = isRunning || this == PAUSED
@@ -239,6 +256,7 @@ enum class TimerCue {
     COUNTDOWN_TICK,
     WORK_START,
     REST_START,
+    COOLDOWN_START,
     FINISHED,
     PAUSE_RESUME,
     TEMPO_REP_PREP,

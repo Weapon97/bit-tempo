@@ -14,7 +14,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ActiveTimerStateEntity::class,
         WorkoutLogEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -86,12 +86,26 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE timer_presets ADD COLUMN workLabel TEXT NOT NULL DEFAULT '动作'")
+                db.execSQL("ALTER TABLE timer_presets ADD COLUMN restLabel TEXT NOT NULL DEFAULT '休息'")
+                db.execSQL("ALTER TABLE timer_presets ADD COLUMN cooldownSec INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE timer_presets ADD COLUMN voiceAnnounceEnabled INTEGER NOT NULL DEFAULT 0")
+
+                db.execSQL("ALTER TABLE active_timer_state ADD COLUMN workLabel TEXT NOT NULL DEFAULT '动作'")
+                db.execSQL("ALTER TABLE active_timer_state ADD COLUMN restLabel TEXT NOT NULL DEFAULT '休息'")
+                db.execSQL("ALTER TABLE active_timer_state ADD COLUMN cooldownSec INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE active_timer_state ADD COLUMN voiceAnnounceEnabled INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun build(context: Context): AppDatabase = Room.databaseBuilder(
             context.applicationContext,
             AppDatabase::class.java,
             "bittempo.db",
         )
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
             .build()
     }
 }

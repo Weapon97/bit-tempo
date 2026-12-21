@@ -51,6 +51,10 @@ data class ActiveTimerStateEntity(
     val phaseStartWallMs: Long = 0L,
     val elapsedInPhaseMs: Long = 0L,
     val accumulatedActualWorkMs: Long = 0L,
+    val workLabel: String = "动作",
+    val restLabel: String = "休息",
+    val cooldownSec: Int = 0,
+    val voiceAnnounceEnabled: Boolean = false,
 ) {
     fun toRuntimeState(): TimerRuntimeState = TimerRuntimeState(
         taskId = taskId,
@@ -77,6 +81,10 @@ data class ActiveTimerStateEntity(
             progressionStep = progressionStep.coerceIn(1, 300),
             maxTargetValue = maxTargetValue?.takeIf { it >= 1 },
             tempoEnabled = tempoEnabled,
+            workLabel = workLabel.trim().ifEmpty { "动作" }.take(10),
+            restLabel = restLabel.trim().ifEmpty { "休息" }.take(10),
+            cooldownSec = cooldownSec.coerceIn(0, 3600),
+            voiceAnnounceEnabled = voiceAnnounceEnabled,
         ),
         phase = runCatching { TimerPhase.valueOf(phase) }.getOrElse { TimerPhase.IDLE },
         pausedFromPhase = pausedFromPhase?.let { runCatching { TimerPhase.valueOf(it) }.getOrNull() },
@@ -164,6 +172,10 @@ data class ActiveTimerStateEntity(
                 phaseStartWallMs = startWall,
                 elapsedInPhaseMs = state.elapsedInPhaseMs,
                 accumulatedActualWorkMs = state.accumulatedActualWorkMs,
+                workLabel = snap.workLabel.trim().ifEmpty { "动作" }.take(10),
+                restLabel = snap.restLabel.trim().ifEmpty { "休息" }.take(10),
+                cooldownSec = snap.cooldownSec.coerceIn(0, 3600),
+                voiceAnnounceEnabled = snap.voiceAnnounceEnabled,
             )
         }
     }
