@@ -185,7 +185,8 @@ fun TimerExecutionScreen(
     onRestartFinished: () -> Unit,
     onNavigateBackToList: () -> Unit,
     onAdjustSetReps: (Int, Int) -> Unit = { _, _ -> },
-    onApplyWorkoutFeedback: (TimerPreset, List<Long>, String) -> Unit = { _, _, _ -> },
+    onApplyWorkoutFeedback: (TimerPreset, List<Long>, WorkoutFeedback, Int?, String) -> Unit = { _, _, _, _, _ -> },
+    onSkipAndFinishWorkout: (Int?) -> Unit = { _ -> },
 ) {
     val context = LocalContext.current
     val activity = context as? Activity
@@ -220,7 +221,19 @@ fun TimerExecutionScreen(
     var showFinishConfirmDialog by remember { mutableStateOf(false) }
 
     BackHandler {
-        if (runtimeState.phase == TimerPhase.FINISHED || runtimeState.phase == TimerPhase.IDLE) {
+        if (runtimeState.phase == TimerPhase.FINISHED) {
+            val snap = runtimeState.snapshot
+            if (snap != null && snap.isWorkout) {
+                val totalActual = if (snap.isRepsMode) {
+                    (1..snap.sets).sumOf { runtimeState.completedRepsBySet[it] ?: snap.targetReps }
+                } else {
+                    null
+                }
+                onSkipAndFinishWorkout(totalActual)
+            } else {
+                onStopAndExit()
+            }
+        } else if (runtimeState.phase == TimerPhase.IDLE) {
             onStopAndExit()
         } else {
             onNavigateBackToList()
@@ -269,7 +282,7 @@ fun TimerExecutionScreen(
                     onAdjustSetReps = onAdjustSetReps,
                     onApplyFeedback = onApplyWorkoutFeedback,
                     onRestart = onRestartFinished,
-                    onBackToList = onStopAndExit,
+                    onBackToList = onSkipAndFinishWorkout,
                 )
             } else {
                 FinishedContent(
@@ -1029,9 +1042,9 @@ private fun WorkoutFinishedContent(
     linkedEnabledAlarms: List<PeriodicAlarm>,
     atmosphere: PhaseAtmosphere,
     onAdjustSetReps: (Int, Int) -> Unit,
-    onApplyFeedback: (TimerPreset, List<Long>, String) -> Unit,
+    onApplyFeedback: (TimerPreset, List<Long>, WorkoutFeedback, Int?, String) -> Unit,
     onRestart: () -> Unit,
-    onBackToList: () -> Unit,
+    onBackToList: (Int?) -> Unit,
 ) {
     val suggestedFeedback = remember(snapshot.targetReps, snapshot.sets, completedRepsBySet) {
         if (snapshot.isRepsMode) {
@@ -1332,7 +1345,13 @@ private fun WorkoutFinishedContent(
                         append(activePreview.summaryText)
                         if (alarmIds.isNotEmpty()) append(" · 关联闹钟已顺延 1 天")
                     }
-                    onApplyFeedback(activePreview.updatedPreset, alarmIds, message)
+                    onApplyFeedback(
+                        activePreview.updatedPreset,
+                        alarmIds,
+                        activePreview.feedback,
+                        if (snapshot.isRepsMode) totalActualReps else null,
+                        message,
+                    )
                 },
                 enabled = preview != null,
                 modifier = Modifier
@@ -1364,7 +1383,9 @@ private fun WorkoutFinishedContent(
                         .weight(1f)
                         .height(48.dp)
                         .clip(RoundedCornerShape(24.dp))
-                        .clickable(onClick = onBackToList),
+                        .clickable {
+                            onBackToList(if (snapshot.isRepsMode) totalActualReps else null)
+                        },
                     shape = RoundedCornerShape(24.dp),
                     color = MaterialTheme.colorScheme.surface,
                 ) {

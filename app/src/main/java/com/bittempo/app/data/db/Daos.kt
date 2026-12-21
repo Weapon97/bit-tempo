@@ -81,3 +81,15 @@ interface ActiveTimerStateDao {
     @Query("DELETE FROM active_timer_state")
     suspend fun clear()
 }
+
+@Dao
+interface WorkoutLogDao {
+    @Query("SELECT * FROM workout_logs ORDER BY dateIso DESC, completedAtWallMs DESC")
+    fun observeAll(): Flow<List<WorkoutLogEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(entity: WorkoutLogEntity): Long
+
+    @Query("DELETE FROM workout_logs WHERE id = :id")
+    suspend fun deleteById(id: Long)
+}

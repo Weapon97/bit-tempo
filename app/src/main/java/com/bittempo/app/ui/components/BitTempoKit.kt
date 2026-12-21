@@ -32,12 +32,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Alarm
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.outlined.Alarm
+import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.ui.graphics.luminance
@@ -291,6 +293,7 @@ fun SlimBottomBar(
                     val icon = when (tab) {
                         BottomTab.ALARMS -> if (selected) Icons.Filled.Alarm else Icons.Outlined.Alarm
                         BottomTab.TIMERS -> if (selected) Icons.Filled.Timer else Icons.Outlined.Timer
+                        BottomTab.CALENDAR -> if (selected) Icons.Filled.CalendarMonth else Icons.Outlined.CalendarMonth
                         BottomTab.SETTINGS -> if (selected) Icons.Filled.Settings else Icons.Outlined.Settings
                     }
                     val tint by animateColorAsState(

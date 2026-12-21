@@ -12,14 +12,16 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         PeriodicAlarmEntity::class,
         TimerPresetEntity::class,
         ActiveTimerStateEntity::class,
+        WorkoutLogEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun periodicAlarmDao(): PeriodicAlarmDao
     abstract fun timerPresetDao(): TimerPresetDao
     abstract fun activeTimerStateDao(): ActiveTimerStateDao
+    abstract fun workoutLogDao(): WorkoutLogDao
 
     companion object {
         val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -48,12 +50,37 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS workout_logs (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        presetId INTEGER,
+                        presetName TEXT NOT NULL,
+                        dateIso TEXT NOT NULL,
+                        completedAtWallMs INTEGER NOT NULL,
+                        exerciseMode TEXT NOT NULL,
+                        completedSets INTEGER NOT NULL,
+                        targetValue INTEGER NOT NULL,
+                        actualTotalReps INTEGER,
+                        totalDurationSec INTEGER NOT NULL,
+                        feedback TEXT,
+                        isManual INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_workout_logs_dateIso ON workout_logs (dateIso)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_workout_logs_presetId ON workout_logs (presetId)")
+            }
+        }
+
         fun build(context: Context): AppDatabase = Room.databaseBuilder(
             context.applicationContext,
             AppDatabase::class.java,
             "bittempo.db",
         )
-            .addMigrations(MIGRATION_1_2)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
             .build()
     }
 }

@@ -27,6 +27,7 @@ enum class AudioFocusMode(val key: String, val label: String, val description: S
 enum class BottomTab(val route: String, val label: String) {
     ALARMS("alarms", "周期闹钟"),
     TIMERS("timers", "间歇计时"),
+    CALENDAR("calendar", "日历"),
     SETTINGS("settings", "设置");
 
     companion object {
@@ -261,6 +262,21 @@ data class TimerRuntimeState(
     val isActive: Boolean
         get() = snapshot != null && phase.isActiveTask
 }
+
+data class WorkoutLog(
+    val id: Long = 0L,
+    val presetId: Long? = null,
+    val presetName: String,
+    val date: LocalDate,
+    val completedAtWallMs: Long = System.currentTimeMillis(),
+    val exerciseMode: ExerciseMode = ExerciseMode.TIME,
+    val completedSets: Int = 1,
+    val targetValue: Int = 30,
+    val actualTotalReps: Int? = null,
+    val totalDurationSec: Long = 0L,
+    val feedback: WorkoutFeedback? = null,
+    val isManual: Boolean = false,
+)
 
 data class RingingAlarmItem(
     val alarmId: Long,

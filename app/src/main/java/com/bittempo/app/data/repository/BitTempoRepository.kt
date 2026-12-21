@@ -5,10 +5,12 @@ import com.bittempo.app.data.db.ActiveTimerStateEntity
 import com.bittempo.app.data.db.AppDatabase
 import com.bittempo.app.data.db.PeriodicAlarmEntity
 import com.bittempo.app.data.db.TimerPresetEntity
+import com.bittempo.app.data.db.WorkoutLogEntity
 import com.bittempo.app.domain.alarm.AlarmScheduleCalculator
 import com.bittempo.app.domain.model.PeriodicAlarm
 import com.bittempo.app.domain.model.RingingAlarmItem
 import com.bittempo.app.domain.model.TimerPreset
+import com.bittempo.app.domain.model.WorkoutLog
 import com.bittempo.app.system.AlarmScheduler
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -28,12 +30,17 @@ class BitTempoRepository(
     private val alarmDao = db.periodicAlarmDao()
     private val presetDao = db.timerPresetDao()
     private val activeTimerDao = db.activeTimerStateDao()
+    private val workoutLogDao = db.workoutLogDao()
 
     val alarmsFlow: Flow<List<PeriodicAlarm>> = alarmDao.observeAll().map { list ->
         list.map { it.toDomain() }
     }
 
     val presetsFlow: Flow<List<TimerPreset>> = presetDao.observeAll().map { list ->
+        list.map { it.toDomain() }
+    }
+
+    val workoutLogsFlow: Flow<List<WorkoutLog>> = workoutLogDao.observeAll().map { list ->
         list.map { it.toDomain() }
     }
 
@@ -355,4 +362,16 @@ class BitTempoRepository(
     suspend fun saveActiveTimerState(entity: ActiveTimerStateEntity) = activeTimerDao.save(entity)
 
     suspend fun clearActiveTimerState() = activeTimerDao.clear()
+
+    suspend fun addWorkoutLog(log: WorkoutLog): Long {
+        val cleaned = log.copy(
+            presetName = log.presetName.trim().ifEmpty { "训练记录" }.take(30),
+            completedSets = log.completedSets.coerceAtLeast(1),
+            targetValue = log.targetValue.coerceAtLeast(1),
+            totalDurationSec = log.totalDurationSec.coerceAtLeast(0L),
+        )
+        return workoutLogDao.insert(WorkoutLogEntity.fromDomain(cleaned))
+    }
+
+    suspend fun deleteWorkoutLog(id: Long) = workoutLogDao.deleteById(id)
 }

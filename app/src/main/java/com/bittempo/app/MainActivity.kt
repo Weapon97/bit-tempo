@@ -38,10 +38,12 @@ import com.bittempo.app.domain.alarm.AlarmScheduleCalculator
 import com.bittempo.app.domain.model.BottomTab
 import com.bittempo.app.domain.model.TaskType
 import com.bittempo.app.domain.model.TimerPreset
+import com.bittempo.app.domain.model.WorkoutLog
 import com.bittempo.app.system.PermissionStatusChecker
 import com.bittempo.app.ui.alarms.AlarmDraft
 import com.bittempo.app.ui.alarms.AlarmEditorScreen
 import com.bittempo.app.ui.alarms.AlarmListScreen
+import com.bittempo.app.ui.calendar.WorkoutCalendarScreen
 import com.bittempo.app.ui.components.SlimBottomBar
 import com.bittempo.app.ui.components.TimerConflictDialog
 import com.bittempo.app.ui.settings.SettingsScreen
@@ -51,6 +53,7 @@ import com.bittempo.app.ui.timers.TimerExecutionScreen
 import com.bittempo.app.ui.timers.TimerListScreen
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import java.time.LocalDate
 
 private sealed interface Screen {
     data object MainTabs : Screen
@@ -110,6 +113,7 @@ private fun BitTempoRoot(
     val settings by app.settingsRepository.settingsFlow.collectAsState(initial = AppSettings())
     val alarms by app.repository.alarmsFlow.collectAsState(initial = emptyList())
     val presets by app.repository.presetsFlow.collectAsState(initial = emptyList())
+    val workoutLogs by app.repository.workoutLogsFlow.collectAsState(initial = emptyList())
     val runtimeTimerState by app.timerController.state.collectAsState()
 
     val presetsById = remember(presets) { presets.associateBy { it.id } }
@@ -122,6 +126,7 @@ private fun BitTempoRoot(
     var permissionHealth by remember { mutableStateOf(PermissionStatusChecker.check(context)) }
     val alarmSnackbarHostState = remember { SnackbarHostState() }
     val timerSnackbarHostState = remember { SnackbarHostState() }
+    val calendarSnackbarHostState = remember { SnackbarHostState() }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
@@ -311,6 +316,39 @@ private fun BitTempoRoot(
                                 },
                             )
 
+                            BottomTab.CALENDAR -> WorkoutCalendarScreen(
+                                workoutLogs = workoutLogs,
+                                presets = presets,
+                                alarms = alarms,
+                                use24Hour = settings.use24Hour,
+                                runtimeTimerState = runtimeTimerState,
+                                snackbarHostState = calendarSnackbarHostState,
+                                onAddManualLog = { log ->
+                                    scope.launch {
+                                        app.repository.addWorkoutLog(log)
+                                        calendarSnackbarHostState.showSnackbar("已记录「${log.presetName}」补卡")
+                                    }
+                                },
+                                onDeleteLog = { id ->
+                                    scope.launch {
+                                        app.repository.deleteWorkoutLog(id)
+                                        calendarSnackbarHostState.showSnackbar("已删除训练记录")
+                                    }
+                                },
+                                onCreateWorkoutPreset = {
+                                    pushScreen(
+                                        Screen.TimerEditor(
+                                            presetId = null,
+                                            fromPicker = false,
+                                            initialTaskType = TaskType.WORKOUT,
+                                        )
+                                    )
+                                },
+                                onReturnToActiveTimer = {
+                                    pushScreen(Screen.TimerExecution)
+                                },
+                            )
+
                             BottomTab.SETTINGS -> SettingsScreen(
                                 settings = settings,
                                 permissionHealth = permissionHealth,
@@ -438,13 +476,55 @@ private fun BitTempoRoot(
                     onAdjustSetReps = { setNumber, delta ->
                         app.timerController.adjustSetReps(setNumber, delta)
                     },
-                    onApplyWorkoutFeedback = { updatedPreset, postponeAlarmIds, message ->
+                    onApplyWorkoutFeedback = { updatedPreset, postponeAlarmIds, feedback, actualTotalReps, message ->
                         scope.launch {
                             app.repository.applyWorkoutProgression(updatedPreset, postponeAlarmIds)
+                            snap?.let { s ->
+                                app.repository.addWorkoutLog(
+                                    WorkoutLog(
+                                        presetId = s.presetId.takeIf { it > 0L },
+                                        presetName = s.presetName,
+                                        date = LocalDate.now(),
+                                        completedAtWallMs = System.currentTimeMillis(),
+                                        exerciseMode = s.exerciseMode,
+                                        completedSets = s.sets,
+                                        targetValue = if (s.isRepsMode) s.targetReps else s.workSec,
+                                        actualTotalReps = actualTotalReps,
+                                        totalDurationSec = s.totalDurationSec,
+                                        feedback = feedback,
+                                        isManual = false,
+                                    )
+                                )
+                            }
                             app.timerController.stopAndClear()
                             selectedTab = BottomTab.TIMERS
                             backStack = listOf(Screen.MainTabs)
-                            timerSnackbarHostState.showSnackbar(message)
+                            timerSnackbarHostState.showSnackbar("$message · 已自动打卡")
+                        }
+                    },
+                    onSkipAndFinishWorkout = { actualTotalReps ->
+                        scope.launch {
+                            snap?.let { s ->
+                                app.repository.addWorkoutLog(
+                                    WorkoutLog(
+                                        presetId = s.presetId.takeIf { it > 0L },
+                                        presetName = s.presetName,
+                                        date = LocalDate.now(),
+                                        completedAtWallMs = System.currentTimeMillis(),
+                                        exerciseMode = s.exerciseMode,
+                                        completedSets = s.sets,
+                                        targetValue = if (s.isRepsMode) s.targetReps else s.workSec,
+                                        actualTotalReps = actualTotalReps,
+                                        totalDurationSec = s.totalDurationSec,
+                                        feedback = null,
+                                        isManual = false,
+                                    )
+                                )
+                            }
+                            app.timerController.stopAndClear()
+                            selectedTab = BottomTab.TIMERS
+                            backStack = listOf(Screen.MainTabs)
+                            timerSnackbarHostState.showSnackbar("本次训练已自动记录到训练日历")
                         }
                     },
                 )
