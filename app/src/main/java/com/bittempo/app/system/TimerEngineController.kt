@@ -119,6 +119,31 @@ class TimerEngineController(
         setSetReps(setNumber, existing + delta)
     }
 
+    fun completeCurrentSet() {
+        val nowElapsed = SystemClock.elapsedRealtime()
+        val nowWall = System.currentTimeMillis()
+        val result = synchronized(lock) {
+            val current = _state.value
+            val step = TimerEngineMath.completeCurrentSet(current, nowElapsed)
+            if (!step.phaseChanged) return
+            _state.value = step.state
+            step
+        }
+        if (result.state.phase == TimerPhase.FINISHED) {
+            scope.launch(Dispatchers.IO) { repository.clearActiveTimerState() }
+        } else {
+            persistStateAsync(result.state, nowElapsed, nowWall)
+        }
+        result.state.snapshot?.let { snap ->
+            result.cue?.let { playCueAsync(it, snap, result.tempoSpeech) }
+        }
+        if (result.state.phase.isRunning) {
+            ensureForegroundServiceRunning()
+        } else {
+            updateForegroundService()
+        }
+    }
+
     fun setSetReps(setNumber: Int, reps: Int) {
         val nowElapsed = SystemClock.elapsedRealtime()
         val nowWall = System.currentTimeMillis()
@@ -187,16 +212,26 @@ class TimerEngineController(
             }
 
             if (restoredRaw.phase.isRunning) {
-                // Handle both same-boot recovery (exact monotonic) and post-reboot recovery (wall fallback)
-                val adjustedEndElapsed = if (saved.phaseEndElapsedMs <= nowElapsed + 86_400_000L * 2 &&
-                    nowElapsed >= (saved.phaseEndElapsedMs - saved.phaseDurationMs - 10_000L)
-                ) {
-                    saved.phaseEndElapsedMs
+                val isFreeWork = restoredRaw.phase == TimerPhase.WORK && restoredRaw.snapshot.isFreeRepsMode
+                val adjusted = if (isFreeWork) {
+                    val startElapsed = if (saved.phaseStartElapsedMs in 1..nowElapsed) {
+                        saved.phaseStartElapsedMs
+                    } else {
+                        val elapsedWall = (nowWall - saved.phaseStartWallMs).coerceAtLeast(0L)
+                        nowElapsed - elapsedWall
+                    }
+                    restoredRaw.copy(phaseStartElapsedMs = startElapsed)
                 } else {
-                    nowElapsed + (saved.phaseEndWallMs - nowWall)
+                    // Handle both same-boot recovery (exact monotonic) and post-reboot recovery (wall fallback)
+                    val adjustedEndElapsed = if (saved.phaseEndElapsedMs <= nowElapsed + 86_400_000L * 2 &&
+                        nowElapsed >= (saved.phaseEndElapsedMs - saved.phaseDurationMs - 10_000L)
+                    ) {
+                        saved.phaseEndElapsedMs
+                    } else {
+                        nowElapsed + (saved.phaseEndWallMs - nowWall)
+                    }
+                    restoredRaw.copy(phaseEndElapsedMs = adjustedEndElapsed)
                 }
-
-                val adjusted = restoredRaw.copy(phaseEndElapsedMs = adjustedEndElapsed)
                 val settled = TimerEngineMath.tick(adjusted, nowElapsed)
                 synchronized(lock) {
                     if (_state.value.phase == TimerPhase.IDLE) {

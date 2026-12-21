@@ -141,14 +141,17 @@ data class TimerPreset(
     val tempoCueMode: TempoCueMode = TempoCueMode.BEEP,
     val progressionStep: Int = 5,
     val maxTargetValue: Int? = null,
+    val tempoEnabled: Boolean = true,
 ) {
     val isWorkout: Boolean get() = taskType == TaskType.WORKOUT
     val isRepsMode: Boolean get() = isWorkout && exerciseMode == ExerciseMode.REPS
+    val isTempoRepsMode: Boolean get() = isRepsMode && tempoEnabled
+    val isFreeRepsMode: Boolean get() = isRepsMode && !tempoEnabled
     val effectiveWorkSec: Int
-        get() = if (isRepsMode) {
-            targetReps.coerceAtLeast(1) * tempoConfig.repCycleSec
-        } else {
-            workSec
+        get() = when {
+            isTempoRepsMode -> targetReps.coerceAtLeast(1) * tempoConfig.repCycleSec
+            isFreeRepsMode -> 0
+            else -> workSec
         }
     val totalWorkSec: Long get() = effectiveWorkSec.toLong() * sets.toLong()
     val totalRestSec: Long get() = restSec.toLong() * (sets - 1).coerceAtLeast(0).toLong()
@@ -174,14 +177,17 @@ data class TimerRunSnapshot(
     val tempoCueMode: TempoCueMode = TempoCueMode.BEEP,
     val progressionStep: Int = 5,
     val maxTargetValue: Int? = null,
+    val tempoEnabled: Boolean = true,
 ) {
     val isWorkout: Boolean get() = taskType == TaskType.WORKOUT
     val isRepsMode: Boolean get() = isWorkout && exerciseMode == ExerciseMode.REPS
+    val isTempoRepsMode: Boolean get() = isRepsMode && tempoEnabled
+    val isFreeRepsMode: Boolean get() = isRepsMode && !tempoEnabled
     val effectiveWorkSec: Int
-        get() = if (isRepsMode) {
-            targetReps.coerceAtLeast(1) * tempoConfig.repCycleSec
-        } else {
-            workSec
+        get() = when {
+            isTempoRepsMode -> targetReps.coerceAtLeast(1) * tempoConfig.repCycleSec
+            isFreeRepsMode -> 0
+            else -> workSec
         }
     val totalWorkSec: Long get() = effectiveWorkSec.toLong() * sets.toLong()
     val totalRestSec: Long get() = restSec.toLong() * (sets - 1).coerceAtLeast(0).toLong()
@@ -208,6 +214,7 @@ data class TimerRunSnapshot(
                 tempoCueMode = preset.tempoCueMode,
                 progressionStep = preset.progressionStep,
                 maxTargetValue = preset.maxTargetValue,
+                tempoEnabled = preset.tempoEnabled,
             )
     }
 }
@@ -255,6 +262,9 @@ data class TimerRuntimeState(
     val accumulatedPauseMs: Long = 0L,
     val lastTempoBeatKey: Int = -1,
     val completedRepsBySet: Map<Int, Int> = emptyMap(),
+    val phaseStartElapsedMs: Long = 0L,
+    val elapsedInPhaseMs: Long = 0L,
+    val accumulatedActualWorkMs: Long = 0L,
 ) {
     val effectivePhase: TimerPhase
         get() = if (phase == TimerPhase.PAUSED) (pausedFromPhase ?: TimerPhase.WORK) else phase

@@ -46,6 +46,11 @@ data class ActiveTimerStateEntity(
     val maxTargetValue: Int? = null,
     val lastTempoBeatKey: Int = -1,
     val completedRepsSerialized: String = "",
+    val tempoEnabled: Boolean = true,
+    val phaseStartElapsedMs: Long = 0L,
+    val phaseStartWallMs: Long = 0L,
+    val elapsedInPhaseMs: Long = 0L,
+    val accumulatedActualWorkMs: Long = 0L,
 ) {
     fun toRuntimeState(): TimerRuntimeState = TimerRuntimeState(
         taskId = taskId,
@@ -71,6 +76,7 @@ data class ActiveTimerStateEntity(
             tempoCueMode = TempoCueMode.fromName(tempoCueMode),
             progressionStep = progressionStep.coerceIn(1, 300),
             maxTargetValue = maxTargetValue?.takeIf { it >= 1 },
+            tempoEnabled = tempoEnabled,
         ),
         phase = runCatching { TimerPhase.valueOf(phase) }.getOrElse { TimerPhase.IDLE },
         pausedFromPhase = pausedFromPhase?.let { runCatching { TimerPhase.valueOf(it) }.getOrNull() },
@@ -85,6 +91,9 @@ data class ActiveTimerStateEntity(
         accumulatedPauseMs = accumulatedPauseMs,
         lastTempoBeatKey = lastTempoBeatKey,
         completedRepsBySet = deserializeReps(completedRepsSerialized),
+        phaseStartElapsedMs = phaseStartElapsedMs,
+        elapsedInPhaseMs = elapsedInPhaseMs,
+        accumulatedActualWorkMs = accumulatedActualWorkMs,
     )
 
     companion object {
@@ -109,6 +118,11 @@ data class ActiveTimerStateEntity(
                 nowWallMs + (state.phaseEndElapsedMs - nowElapsedMs).coerceAtLeast(0L)
             } else {
                 nowWallMs + state.remainingMs.coerceAtLeast(0L)
+            }
+            val startWall = if (state.phase.isRunning && state.phase == TimerPhase.WORK && snap.isFreeRepsMode) {
+                nowWallMs - state.elapsedInPhaseMs.coerceAtLeast(0L)
+            } else {
+                nowWallMs
             }
             return ActiveTimerStateEntity(
                 singletonId = 1,
@@ -145,6 +159,11 @@ data class ActiveTimerStateEntity(
                 maxTargetValue = snap.maxTargetValue?.takeIf { it >= 1 },
                 lastTempoBeatKey = state.lastTempoBeatKey,
                 completedRepsSerialized = serializeReps(state.completedRepsBySet),
+                tempoEnabled = snap.tempoEnabled,
+                phaseStartElapsedMs = state.phaseStartElapsedMs,
+                phaseStartWallMs = startWall,
+                elapsedInPhaseMs = state.elapsedInPhaseMs,
+                accumulatedActualWorkMs = state.accumulatedActualWorkMs,
             )
         }
     }

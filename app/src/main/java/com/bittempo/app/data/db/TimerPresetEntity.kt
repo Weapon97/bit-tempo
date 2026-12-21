@@ -31,6 +31,7 @@ data class TimerPresetEntity(
     val tempoCueMode: String = "BEEP",
     val progressionStep: Int = 5,
     val maxTargetValue: Int? = null,
+    val tempoEnabled: Boolean = true,
 ) {
     fun toDomain(): TimerPreset = TimerPreset(
         id = id,
@@ -56,6 +57,7 @@ data class TimerPresetEntity(
         tempoCueMode = TempoCueMode.fromName(tempoCueMode),
         progressionStep = progressionStep.coerceIn(1, 300),
         maxTargetValue = maxTargetValue?.takeIf { it >= 1 },
+        tempoEnabled = tempoEnabled,
     )
 
     companion object {
@@ -81,6 +83,7 @@ data class TimerPresetEntity(
             tempoCueMode = preset.tempoCueMode.name,
             progressionStep = preset.progressionStep.coerceIn(1, 300),
             maxTargetValue = preset.maxTargetValue?.takeIf { it >= 1 },
+            tempoEnabled = preset.tempoEnabled,
         )
     }
 }

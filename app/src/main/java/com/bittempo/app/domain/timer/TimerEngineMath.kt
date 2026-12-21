@@ -45,18 +45,20 @@ object TimerEngineMath {
             initialPhase = TimerPhase.WORK
             initialDurationSec = snapshot.effectiveWorkSec
             initialCue = TimerCue.WORK_START
-            if (snapshot.isRepsMode) {
+            if (snapshot.isTempoRepsMode) {
                 initialTempoBeatKey = 0
                 if (snapshot.tempoCueMode == TempoCueMode.VOICE) {
-                    initialSpeech = if (snapshot.tempoConfig.repPrepSec > 0) "第1次，准备" else "第1次，开始"
+                    initialSpeech = if (snapshot.tempoConfig.repPrepSec > 0) "第1次，准备" else "${snapshot.tempoConfig.repActionSec}"
                 }
             }
         }
 
-        val durationMs = initialDurationSec * 1000L
+        val isFreeRepsStart = initialPhase == TimerPhase.WORK && snapshot.isFreeRepsMode
+        val durationMs = if (isFreeRepsStart) 0L else initialDurationSec * 1000L
+        val endElapsedMs = if (isFreeRepsStart) 0L else nowElapsedMs + durationMs
         // If phase duration is <= 3s, mark that initial second as already cued so the phase-start cue
         // takes priority and we don't overlap with a countdown tick at t = 0.
-        val initialMask = if (initialDurationSec in 1..3) (1 shl initialDurationSec) else 0
+        val initialMask = if (!isFreeRepsStart && initialDurationSec in 1..3) (1 shl initialDurationSec) else 0
 
         val state = TimerRuntimeState(
             taskId = taskId,
@@ -66,7 +68,7 @@ object TimerEngineMath {
             currentSet = 1,
             completedSets = 0,
             phaseDurationMs = durationMs,
-            phaseEndElapsedMs = nowElapsedMs + durationMs,
+            phaseEndElapsedMs = endElapsedMs,
             remainingMs = durationMs,
             cuedCountdownMask = initialMask,
             startedAtWallMs = nowWallMs,
@@ -74,6 +76,9 @@ object TimerEngineMath {
             accumulatedPauseMs = 0L,
             lastTempoBeatKey = initialTempoBeatKey,
             completedRepsBySet = emptyMap(),
+            phaseStartElapsedMs = nowElapsedMs,
+            elapsedInPhaseMs = 0L,
+            accumulatedActualWorkMs = 0L,
         )
         return TimerStepResult(
             state = state,
@@ -93,10 +98,21 @@ object TimerEngineMath {
             return TimerStepResult(current)
         }
 
+        // Free-reps WORK is open-ended count-up: never auto-completes on tick.
+        if (current.phase == TimerPhase.WORK && snapshot.isFreeRepsMode) {
+            val elapsed = (nowElapsedMs - current.phaseStartElapsedMs).coerceAtLeast(0L)
+            return TimerStepResult(
+                state = current.copy(elapsedInPhaseMs = elapsed, remainingMs = 0L),
+                cue = null,
+                phaseChanged = false,
+            )
+        }
+
         var phase = current.phase
         var currentSet = current.currentSet
         var completedSets = current.completedSets
         var phaseDurationMs = current.phaseDurationMs
+        var phaseStartElapsedMs = current.phaseStartElapsedMs
         var phaseEndElapsedMs = current.phaseEndElapsedMs
         var cuedMask = current.cuedCountdownMask
         var lastTempoBeatKey = current.lastTempoBeatKey
@@ -105,19 +121,27 @@ object TimerEngineMath {
         var emittedSpeech: String? = null
         var phaseChanged = false
 
-        while (phase.isRunning && nowElapsedMs >= phaseEndElapsedMs) {
+        while (phase.isRunning && !(phase == TimerPhase.WORK && snapshot.isFreeRepsMode) && nowElapsedMs >= phaseEndElapsedMs) {
             phaseChanged = true
             when (phase) {
                 TimerPhase.PREPARE -> {
                     phase = TimerPhase.WORK
                     currentSet = 1
-                    phaseDurationMs = snapshot.effectiveWorkSec * 1000L
-                    phaseEndElapsedMs += phaseDurationMs
+                    phaseStartElapsedMs = phaseEndElapsedMs
+                    if (snapshot.isFreeRepsMode) {
+                        phaseDurationMs = 0L
+                        phaseEndElapsedMs = 0L
+                        lastTempoBeatKey = -1
+                        emittedSpeech = null
+                    } else {
+                        phaseDurationMs = snapshot.effectiveWorkSec * 1000L
+                        phaseEndElapsedMs += phaseDurationMs
+                        lastTempoBeatKey = if (snapshot.isTempoRepsMode) 0 else -1
+                        emittedSpeech = if (snapshot.isTempoRepsMode && snapshot.tempoCueMode == TempoCueMode.VOICE) {
+                            if (snapshot.tempoConfig.repPrepSec > 0) "第1次，准备" else "${snapshot.tempoConfig.repActionSec}"
+                        } else null
+                    }
                     latestTransitionCue = TimerCue.WORK_START
-                    lastTempoBeatKey = if (snapshot.isRepsMode) 0 else -1
-                    emittedSpeech = if (snapshot.isRepsMode && snapshot.tempoCueMode == TempoCueMode.VOICE) {
-                        if (snapshot.tempoConfig.repPrepSec > 0) "第1次，准备" else "第1次，开始"
-                    } else null
                 }
                 TimerPhase.WORK -> {
                     val finishedSet = currentSet
@@ -128,12 +152,14 @@ object TimerEngineMath {
                     if (finishedSet >= snapshot.sets) {
                         phase = TimerPhase.FINISHED
                         phaseDurationMs = 0L
+                        phaseStartElapsedMs = nowElapsedMs
                         phaseEndElapsedMs = nowElapsedMs
                         latestTransitionCue = TimerCue.FINISHED
                         lastTempoBeatKey = -1
                         emittedSpeech = null
                     } else if (snapshot.restSec > 0) {
                         phase = TimerPhase.REST
+                        phaseStartElapsedMs = phaseEndElapsedMs
                         phaseDurationMs = snapshot.restSec * 1000L
                         phaseEndElapsedMs += phaseDurationMs
                         latestTransitionCue = TimerCue.REST_START
@@ -142,43 +168,60 @@ object TimerEngineMath {
                     } else {
                         currentSet += 1
                         phase = TimerPhase.WORK
+                        phaseStartElapsedMs = phaseEndElapsedMs
                         phaseDurationMs = snapshot.effectiveWorkSec * 1000L
                         phaseEndElapsedMs += phaseDurationMs
                         latestTransitionCue = TimerCue.WORK_START
-                        lastTempoBeatKey = if (snapshot.isRepsMode) 0 else -1
-                        emittedSpeech = if (snapshot.isRepsMode && snapshot.tempoCueMode == TempoCueMode.VOICE) {
-                            if (snapshot.tempoConfig.repPrepSec > 0) "第1次，准备" else "第1次，开始"
+                        lastTempoBeatKey = if (snapshot.isTempoRepsMode) 0 else -1
+                        emittedSpeech = if (snapshot.isTempoRepsMode && snapshot.tempoCueMode == TempoCueMode.VOICE) {
+                            if (snapshot.tempoConfig.repPrepSec > 0) "第1次，准备" else "${snapshot.tempoConfig.repActionSec}"
                         } else null
                     }
                 }
                 TimerPhase.REST -> {
                     currentSet += 1
                     phase = TimerPhase.WORK
-                    phaseDurationMs = snapshot.effectiveWorkSec * 1000L
-                    phaseEndElapsedMs += phaseDurationMs
+                    phaseStartElapsedMs = phaseEndElapsedMs
+                    if (snapshot.isFreeRepsMode) {
+                        phaseDurationMs = 0L
+                        phaseEndElapsedMs = 0L
+                        lastTempoBeatKey = -1
+                        emittedSpeech = null
+                    } else {
+                        phaseDurationMs = snapshot.effectiveWorkSec * 1000L
+                        phaseEndElapsedMs += phaseDurationMs
+                        lastTempoBeatKey = if (snapshot.isTempoRepsMode) 0 else -1
+                        emittedSpeech = if (snapshot.isTempoRepsMode && snapshot.tempoCueMode == TempoCueMode.VOICE) {
+                            if (snapshot.tempoConfig.repPrepSec > 0) "第1次，准备" else "${snapshot.tempoConfig.repActionSec}"
+                        } else null
+                    }
                     latestTransitionCue = TimerCue.WORK_START
-                    lastTempoBeatKey = if (snapshot.isRepsMode) 0 else -1
-                    emittedSpeech = if (snapshot.isRepsMode && snapshot.tempoCueMode == TempoCueMode.VOICE) {
-                        if (snapshot.tempoConfig.repPrepSec > 0) "第1次，准备" else "第1次，开始"
-                    } else null
                 }
                 else -> break
             }
             cuedMask = 0
         }
 
-        val remainingMs = if (phase.isRunning) {
+        val isFreeRepsWorkNow = phase == TimerPhase.WORK && snapshot.isFreeRepsMode
+        val remainingMs = if (phase.isRunning && !isFreeRepsWorkNow) {
             (phaseEndElapsedMs - nowElapsedMs).coerceAtLeast(0L)
+        } else {
+            0L
+        }
+        val elapsedInPhaseMs = if (isFreeRepsWorkNow) {
+            (nowElapsedMs - phaseStartElapsedMs).coerceAtLeast(0L)
+        } else if (phase.isRunning) {
+            (phaseDurationMs - remainingMs).coerceAtLeast(0L)
         } else {
             0L
         }
 
         var emittedCue: TimerCue? = latestTransitionCue
 
-        if (phase.isRunning) {
-            val isRepsWork = phase == TimerPhase.WORK && snapshot.isRepsMode
+        if (phase.isRunning && !isFreeRepsWorkNow) {
+            val isTempoRepsWork = phase == TimerPhase.WORK && snapshot.isTempoRepsMode
             val displaySec = displaySeconds(remainingMs)
-            if (isRepsWork) {
+            if (isTempoRepsWork) {
                 if (!phaseChanged) {
                     val elapsedMs = (phaseDurationMs - remainingMs).coerceIn(0L, (phaseDurationMs - 1L).coerceAtLeast(0L))
                     val beatKey = (elapsedMs / 1000L).toInt()
@@ -194,15 +237,11 @@ object TimerEngineMath {
                                     }
                                     repProg.subPhase == TempoSubPhase.ACTION && repProg.subPhaseElapsedSec == 0 -> {
                                         emittedCue = TimerCue.TEMPO_REP_ACTION
-                                        emittedSpeech = if (snapshot.tempoConfig.repPrepSec == 0) {
-                                            "第${repProg.currentRep}次"
-                                        } else {
-                                            "开始"
-                                        }
+                                        emittedSpeech = "${repProg.subPhaseRemainingSec}"
                                     }
                                     repProg.subPhase == TempoSubPhase.ACTION && repProg.subPhaseElapsedSec > 0 -> {
                                         emittedCue = TimerCue.TEMPO_SEC_TICK
-                                        emittedSpeech = "${repProg.subPhaseElapsedSec + 1}"
+                                        emittedSpeech = "${repProg.subPhaseRemainingSec}"
                                     }
                                 }
                             }
@@ -237,6 +276,8 @@ object TimerEngineMath {
             cuedCountdownMask = cuedMask,
             lastTempoBeatKey = lastTempoBeatKey,
             completedRepsBySet = completedRepsBySet,
+            phaseStartElapsedMs = phaseStartElapsedMs,
+            elapsedInPhaseMs = elapsedInPhaseMs,
         )
         return TimerStepResult(
             state = nextState,
@@ -248,10 +289,31 @@ object TimerEngineMath {
 
     fun pause(current: TimerRuntimeState, nowElapsedMs: Long): TimerStepResult {
         if (!current.phase.isRunning) return TimerStepResult(current)
+        val snap = current.snapshot
+        if (current.phase == TimerPhase.WORK && snap?.isFreeRepsMode == true) {
+            val elapsed = (nowElapsedMs - current.phaseStartElapsedMs).coerceAtLeast(0L)
+            val pausedState = current.copy(
+                phase = TimerPhase.PAUSED,
+                pausedFromPhase = TimerPhase.WORK,
+                remainingMs = 0L,
+                elapsedInPhaseMs = elapsed,
+                pausedAtElapsedMs = nowElapsedMs,
+            )
+            return TimerStepResult(state = pausedState, cue = TimerCue.PAUSE_RESUME, phaseChanged = true)
+        }
         // Settle exact progress up to the moment of pausing
         val settled = tick(current, nowElapsedMs)
         if (!settled.state.phase.isRunning) {
             return settled
+        }
+        if (settled.state.phase == TimerPhase.WORK && snap?.isFreeRepsMode == true) {
+            val pausedState = settled.state.copy(
+                phase = TimerPhase.PAUSED,
+                pausedFromPhase = TimerPhase.WORK,
+                remainingMs = 0L,
+                pausedAtElapsedMs = nowElapsedMs,
+            )
+            return TimerStepResult(state = pausedState, cue = TimerCue.PAUSE_RESUME, phaseChanged = true)
         }
         val remaining = (settled.state.phaseEndElapsedMs - nowElapsedMs).coerceAtLeast(1L)
         val pausedState = settled.state.copy(
@@ -267,6 +329,18 @@ object TimerEngineMath {
         if (current.phase != TimerPhase.PAUSED) return TimerStepResult(current)
         val resumePhase = current.pausedFromPhase ?: return TimerStepResult(current)
         val pauseDelta = current.pausedAtElapsedMs?.let { (nowElapsedMs - it).coerceAtLeast(0L) } ?: 0L
+        if (resumePhase == TimerPhase.WORK && current.snapshot?.isFreeRepsMode == true) {
+            val resumedState = current.copy(
+                phase = TimerPhase.WORK,
+                pausedFromPhase = null,
+                phaseStartElapsedMs = nowElapsedMs - current.elapsedInPhaseMs,
+                phaseEndElapsedMs = 0L,
+                remainingMs = 0L,
+                pausedAtElapsedMs = null,
+                accumulatedPauseMs = current.accumulatedPauseMs + pauseDelta,
+            )
+            return TimerStepResult(state = resumedState, cue = TimerCue.PAUSE_RESUME, phaseChanged = true)
+        }
         val resumedState = current.copy(
             phase = resumePhase,
             pausedFromPhase = null,
@@ -275,6 +349,101 @@ object TimerEngineMath {
             accumulatedPauseMs = current.accumulatedPauseMs + pauseDelta,
         )
         return TimerStepResult(state = resumedState, cue = TimerCue.PAUSE_RESUME, phaseChanged = true)
+    }
+
+    /**
+     * Completes the active free-reps WORK set and immediately starts the REST countdown
+     * (or jumps to next WORK set / FINISHED when restSec == 0 or on the final set).
+     */
+    fun completeCurrentSet(current: TimerRuntimeState, nowElapsedMs: Long): TimerStepResult {
+        val snapshot = current.snapshot ?: return TimerStepResult(current)
+        if (!snapshot.isFreeRepsMode) return TimerStepResult(current)
+        val inFreeWork = current.phase == TimerPhase.WORK ||
+            (current.phase == TimerPhase.PAUSED && current.pausedFromPhase == TimerPhase.WORK)
+        if (!inFreeWork) return TimerStepResult(current)
+
+        val setWorkMs = if (current.phase == TimerPhase.WORK) {
+            (nowElapsedMs - current.phaseStartElapsedMs).coerceAtLeast(0L)
+        } else {
+            current.elapsedInPhaseMs.coerceAtLeast(0L)
+        }
+        val nextAccumWork = current.accumulatedActualWorkMs + setWorkMs
+        val finishedSet = current.currentSet
+        val nextRepsMap = if (!current.completedRepsBySet.containsKey(finishedSet)) {
+            current.completedRepsBySet + (finishedSet to snapshot.targetReps)
+        } else {
+            current.completedRepsBySet
+        }
+
+        return when {
+            finishedSet >= snapshot.sets -> TimerStepResult(
+                state = current.copy(
+                    phase = TimerPhase.FINISHED,
+                    pausedFromPhase = null,
+                    completedSets = finishedSet,
+                    phaseDurationMs = 0L,
+                    phaseStartElapsedMs = nowElapsedMs,
+                    phaseEndElapsedMs = nowElapsedMs,
+                    remainingMs = 0L,
+                    elapsedInPhaseMs = 0L,
+                    pausedAtElapsedMs = null,
+                    accumulatedActualWorkMs = nextAccumWork,
+                    completedRepsBySet = nextRepsMap,
+                ),
+                cue = TimerCue.FINISHED,
+                phaseChanged = true,
+            )
+            snapshot.restSec > 0 -> {
+                val restMs = snapshot.restSec * 1000L
+                val initialMask = if (snapshot.restSec in 1..3) (1 shl snapshot.restSec) else 0
+                TimerStepResult(
+                    state = current.copy(
+                        phase = TimerPhase.REST,
+                        pausedFromPhase = null,
+                        completedSets = finishedSet,
+                        phaseDurationMs = restMs,
+                        phaseStartElapsedMs = nowElapsedMs,
+                        phaseEndElapsedMs = nowElapsedMs + restMs,
+                        remainingMs = restMs,
+                        elapsedInPhaseMs = 0L,
+                        cuedCountdownMask = initialMask,
+                        pausedAtElapsedMs = null,
+                        accumulatedActualWorkMs = nextAccumWork,
+                        completedRepsBySet = nextRepsMap,
+                    ),
+                    cue = TimerCue.REST_START,
+                    phaseChanged = true,
+                )
+            }
+            else -> TimerStepResult(
+                state = current.copy(
+                    phase = TimerPhase.WORK,
+                    pausedFromPhase = null,
+                    currentSet = finishedSet + 1,
+                    completedSets = finishedSet,
+                    phaseDurationMs = 0L,
+                    phaseStartElapsedMs = nowElapsedMs,
+                    phaseEndElapsedMs = 0L,
+                    remainingMs = 0L,
+                    elapsedInPhaseMs = 0L,
+                    cuedCountdownMask = 0,
+                    pausedAtElapsedMs = null,
+                    accumulatedActualWorkMs = nextAccumWork,
+                    completedRepsBySet = nextRepsMap,
+                ),
+                cue = TimerCue.WORK_START,
+                phaseChanged = true,
+            )
+        }
+    }
+
+    fun actualTotalDurationSec(state: TimerRuntimeState): Long {
+        val snap = state.snapshot ?: return 0L
+        return if (snap.isFreeRepsMode) {
+            snap.prepareSec.toLong() + snap.totalRestSec + (state.accumulatedActualWorkMs / 1000L)
+        } else {
+            snap.totalDurationSec
+        }
     }
 
     fun updateCompletedReps(
@@ -294,7 +463,7 @@ object TimerEngineMath {
         phaseDurationMs: Long,
         remainingMs: Long,
     ): TempoRepProgress? {
-        if (!snapshot.isRepsMode || phaseDurationMs <= 0L) return null
+        if (!snapshot.isTempoRepsMode || phaseDurationMs <= 0L) return null
         val totalReps = snapshot.targetReps.coerceAtLeast(1)
         val repPrepSec = snapshot.tempoConfig.repPrepSec.coerceAtLeast(0)
         val repActionSec = snapshot.tempoConfig.repActionSec.coerceAtLeast(1)
@@ -375,11 +544,19 @@ object TimerEngineMath {
             TimerPhase.PREPARE -> "即将开始第 1 组 · $workDesc"
             TimerPhase.WORK -> {
                 if (state.currentSet >= snapshot.sets) {
-                    "最后一组 · 即将完成"
+                    if (snapshot.isFreeRepsMode) "最后一组 · 完成后点击下方结束" else "最后一组 · 即将完成"
                 } else if (snapshot.restSec > 0) {
-                    "接下来休息 ${formatDurationChinese(snapshot.restSec.toLong())}"
+                    if (snapshot.isFreeRepsMode) {
+                        "做完本组点击完成，进入休息 ${formatDurationChinese(snapshot.restSec.toLong())}"
+                    } else {
+                        "接下来休息 ${formatDurationChinese(snapshot.restSec.toLong())}"
+                    }
                 } else {
-                    "接下来第 ${state.currentSet + 1} 组 · $workDesc"
+                    if (snapshot.isFreeRepsMode) {
+                        "做完本组点击进入第 ${state.currentSet + 1} 组"
+                    } else {
+                        "接下来第 ${state.currentSet + 1} 组 · $workDesc"
+                    }
                 }
             }
             TimerPhase.REST -> "接下来第 ${state.currentSet + 1} 组 · $workDesc"

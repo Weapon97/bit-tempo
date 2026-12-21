@@ -49,6 +49,7 @@ class TimerForegroundService : Service() {
         when (intent?.action) {
             ACTION_PAUSE -> controller.pause()
             ACTION_RESUME -> controller.resume()
+            ACTION_COMPLETE_SET -> controller.completeCurrentSet()
             ACTION_STOP -> {
                 releaseWakeLock()
                 tickJob?.cancel()
@@ -105,7 +106,11 @@ class TimerForegroundService : Service() {
                         break
                     }
                     updated.phase.isRunning -> {
-                        val displaySec = TimerEngineMath.displaySeconds(updated.remainingMs)
+                        val displaySec = if (updated.phase == TimerPhase.WORK && updated.snapshot?.isFreeRepsMode == true) {
+                            (updated.elapsedInPhaseMs / 1000L).toInt()
+                        } else {
+                            TimerEngineMath.displaySeconds(updated.remainingMs)
+                        }
                         if (displaySec != lastNotifiedSecond || updated.phase != lastNotifiedPhase) {
                             lastNotifiedSecond = displaySec
                             lastNotifiedPhase = updated.phase
@@ -136,27 +141,35 @@ class TimerForegroundService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
+        val isFreeRepsWork = snap != null && snap.isFreeRepsMode && state.phase == TimerPhase.WORK
         val phaseName = when (state.phase) {
             TimerPhase.PREPARE -> "准备"
-            TimerPhase.WORK -> "动作"
+            TimerPhase.WORK -> if (isFreeRepsWork) "自由按次" else "动作"
             TimerPhase.REST -> "休息"
             TimerPhase.PAUSED -> "已暂停"
             else -> "计时"
         }
-        val displaySec = TimerEngineMath.displaySeconds(state.remainingMs).toLong()
-        val timeText = TimerEngineMath.formatClock(displaySec)
         val setText = snap?.let { "第 ${state.currentSet}/${it.sets} 组" } ?: ""
-        val repText = if (snap != null && snap.isRepsMode && state.phase == TimerPhase.WORK) {
-            TimerEngineMath.computeTempoRepProgress(snap, state.phaseDurationMs, state.remainingMs)?.let { rep ->
-                "第 ${rep.currentRep}/${rep.totalReps} 次"
-            }.orEmpty()
+        val title: String
+        val content: String
+        if (isFreeRepsWork && snap != null) {
+            val elapsedText = TimerEngineMath.formatClock(state.elapsedInPhaseMs / 1000L)
+            title = "${snap.presetName} · 目标 ${snap.targetReps} 次"
+            content = "$setText · 已用 $elapsedText · 自由按次"
         } else {
-            ""
+            val displaySec = TimerEngineMath.displaySeconds(state.remainingMs).toLong()
+            val timeText = TimerEngineMath.formatClock(displaySec)
+            val repText = if (snap != null && snap.isTempoRepsMode && state.phase == TimerPhase.WORK) {
+                TimerEngineMath.computeTempoRepProgress(snap, state.phaseDurationMs, state.remainingMs)?.let { rep ->
+                    "第 ${rep.currentRep}/${rep.totalReps} 次"
+                }.orEmpty()
+            } else {
+                ""
+            }
+            val nextText = TimerEngineMath.nextPhaseLabel(state)
+            title = "${snap?.presetName ?: "间歇计时"} · $phaseName $timeText"
+            content = listOf(setText, repText, nextText).filter { it.isNotBlank() }.joinToString(" · ")
         }
-        val nextText = TimerEngineMath.nextPhaseLabel(state)
-
-        val title = "${snap?.presetName ?: "间歇计时"} · $phaseName $timeText"
-        val content = listOf(setText, repText, nextText).filter { it.isNotBlank() }.joinToString(" · ")
 
         val builder = NotificationCompat.Builder(this, NotificationChannels.TIMER_RUNNING)
             .setSmallIcon(R.drawable.ic_stat_bittempo)
@@ -168,6 +181,16 @@ class TimerForegroundService : Service() {
             .setContentIntent(openPi)
 
         if (state.phase.isRunning) {
+            if (isFreeRepsWork && snap != null) {
+                val completePi = PendingIntent.getService(
+                    this,
+                    7004,
+                    Intent(this, TimerForegroundService::class.java).apply { action = ACTION_COMPLETE_SET },
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                )
+                val completeLabel = if (state.currentSet >= snap.sets) "完成训练" else "完成本组"
+                builder.addAction(0, completeLabel, completePi)
+            }
             val pausePi = PendingIntent.getService(
                 this,
                 7002,
@@ -201,7 +224,7 @@ class TimerForegroundService : Service() {
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        val totalText = TimerEngineMath.formatClock(snap.totalDurationSec)
+        val totalText = TimerEngineMath.formatClock(TimerEngineMath.actualTotalDurationSec(state))
         val notification = NotificationCompat.Builder(this, NotificationChannels.TIMER_COMPLETED)
             .setSmallIcon(R.drawable.ic_stat_bittempo)
             .setContentTitle("已完成 · ${snap.presetName}")
@@ -227,8 +250,12 @@ class TimerForegroundService : Service() {
     }
 
     private fun acquireWakeLock(state: TimerRuntimeState) {
-        val remainingTotal = TimerEngineMath.totalRemainingMs(state).coerceAtLeast(60_000L)
-        val timeout = remainingTotal + 120_000L
+        val timeout = if (state.phase == TimerPhase.WORK && state.snapshot?.isFreeRepsMode == true) {
+            600_000L
+        } else {
+            val remainingTotal = TimerEngineMath.totalRemainingMs(state).coerceAtLeast(60_000L)
+            remainingTotal + 120_000L
+        }
         val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
         if (wakeLock == null) {
             wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "BitTempo:TimerActive").apply {
@@ -258,6 +285,7 @@ class TimerForegroundService : Service() {
         const val ACTION_START_OR_SYNC = "com.bittempo.app.timer.START_OR_SYNC"
         const val ACTION_PAUSE = "com.bittempo.app.timer.PAUSE"
         const val ACTION_RESUME = "com.bittempo.app.timer.RESUME"
+        const val ACTION_COMPLETE_SET = "com.bittempo.app.timer.COMPLETE_SET"
         const val ACTION_STOP = "com.bittempo.app.timer.STOP"
     }
 }

@@ -640,7 +640,8 @@ fun AlarmEditorScreen(
                         val rowSubtitle = if (preset.isWorkout) {
                             buildList {
                                 add(WorkoutProgressionEngine.formatTargetSummary(preset))
-                                if (preset.isRepsMode) add("节拍 ${preset.tempoConfig.formatCompact()}")
+                                if (preset.isFreeRepsMode) add("自由按次")
+                                else if (preset.isTempoRepsMode) add("节拍 ${preset.tempoConfig.formatCompact()}")
                                 if (preset.restSec > 0) add("休 ${TimerEngineMath.formatCompactDuration(preset.restSec)}")
                             }.joinToString(" · ")
                         } else {

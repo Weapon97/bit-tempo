@@ -321,10 +321,10 @@ private fun RingingAlarmCard(
                         color = Color.White,
                         style = MaterialTheme.typography.titleLarge,
                     )
-                    val specLine = if (preset.isRepsMode) {
-                        "目标 ${preset.targetReps} 次（节拍 ${preset.tempoConfig.formatCompact()}）/ 休息 ${TimerEngineMath.formatDurationChinese(preset.restSec.toLong())} / ${preset.sets} 组"
-                    } else {
-                        "动作 ${TimerEngineMath.formatDurationChinese(preset.workSec.toLong())} / 休息 ${TimerEngineMath.formatDurationChinese(preset.restSec.toLong())} / ${preset.sets} 组"
+                    val specLine = when {
+                        preset.isFreeRepsMode -> "目标 ${preset.targetReps} 次（自由按次）/ 休息 ${TimerEngineMath.formatDurationChinese(preset.restSec.toLong())} / ${preset.sets} 组"
+                        preset.isTempoRepsMode -> "目标 ${preset.targetReps} 次（节拍 ${preset.tempoConfig.formatCompact()}）/ 休息 ${TimerEngineMath.formatDurationChinese(preset.restSec.toLong())} / ${preset.sets} 组"
+                        else -> "动作 ${TimerEngineMath.formatDurationChinese(preset.workSec.toLong())} / 休息 ${TimerEngineMath.formatDurationChinese(preset.restSec.toLong())} / ${preset.sets} 组"
                     }
                     Text(
                         text = specLine,
@@ -332,8 +332,13 @@ private fun RingingAlarmCard(
                         style = MaterialTheme.typography.bodyLarge,
                         textAlign = TextAlign.Center,
                     )
+                    val durationLine = if (preset.isFreeRepsMode) {
+                        "预计休息 ${TimerEngineMath.formatDurationChinese(preset.totalDurationSec)}（动作不限时）"
+                    } else {
+                        "预计 ${TimerEngineMath.formatDurationChinese(preset.totalDurationSec)}（${TimerEngineMath.formatClock(preset.totalDurationSec)}）"
+                    }
                     Text(
-                        text = "预计 ${TimerEngineMath.formatDurationChinese(preset.totalDurationSec)}（${TimerEngineMath.formatClock(preset.totalDurationSec)}）",
+                        text = durationLine,
                         color = Color(0xFFFF8F5C),
                         style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
                     )

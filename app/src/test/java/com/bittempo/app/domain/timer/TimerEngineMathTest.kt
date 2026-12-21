@@ -267,4 +267,120 @@ class TimerEngineMathTest {
         val adjusted = TimerEngineMath.updateCompletedReps(step.state, 1, 2)
         assertEquals(2, adjusted.completedRepsBySet[1])
     }
+
+    @Test
+    fun freeRepsMode_manualCompleteTriggersRestAndPreservesElapsedAcrossPause() {
+        val snap = TimerRunSnapshot(
+            presetId = 10,
+            presetName = "自由引体",
+            sourceAlarmId = null,
+            prepareSec = 5,
+            workSec = 30,
+            restSec = 60,
+            sets = 2,
+            soundEnabled = true,
+            vibrationEnabled = true,
+            countdownEnabled = true,
+            keepScreenOn = true,
+            taskType = TaskType.WORKOUT,
+            exerciseMode = ExerciseMode.REPS,
+            targetReps = 8,
+            tempoEnabled = false,
+            progressionStep = 1,
+        )
+        assertEquals(0, snap.effectiveWorkSec)
+        assertEquals(65L, snap.totalDurationSec) // 5s prep + 60s rest
+
+        var step = TimerEngineMath.start(snap, nowElapsedMs = 0L, nowWallMs = 0L)
+        assertEquals(TimerPhase.PREPARE, step.state.phase)
+
+        // Finish 5s prepare -> enters free-reps WORK without infinite loop
+        step = TimerEngineMath.tick(step.state, 5_000L)
+        assertEquals(TimerPhase.WORK, step.state.phase)
+        assertEquals(1, step.state.currentSet)
+        assertEquals(TimerCue.WORK_START, step.cue)
+
+        // Tick 12s into WORK -> still WORK, elapsed 12s, no cue
+        step = TimerEngineMath.tick(step.state, 17_000L)
+        assertEquals(TimerPhase.WORK, step.state.phase)
+        assertEquals(12_000L, step.state.elapsedInPhaseMs)
+        assertNull(step.cue)
+
+        // Pause 10s -> elapsed preserved at 12s
+        step = TimerEngineMath.pause(step.state, 17_000L)
+        assertEquals(TimerPhase.PAUSED, step.state.phase)
+        assertEquals(12_000L, step.state.elapsedInPhaseMs)
+        step = TimerEngineMath.resume(step.state, 27_000L)
+        assertEquals(TimerPhase.WORK, step.state.phase)
+        step = TimerEngineMath.tick(step.state, 35_000L) // +8s -> 20s total work in set 1
+        assertEquals(20_000L, step.state.elapsedInPhaseMs)
+
+        // Manual complete set 1 -> enters 60s REST countdown with default 8 reps
+        step = TimerEngineMath.completeCurrentSet(step.state, 35_000L)
+        assertEquals(TimerPhase.REST, step.state.phase)
+        assertEquals(1, step.state.completedSets)
+        assertEquals(8, step.state.completedRepsBySet[1])
+        assertEquals(20_000L, step.state.accumulatedActualWorkMs)
+        assertEquals(TimerCue.REST_START, step.cue)
+
+        // REST completes after 60s -> enters set 2 free-reps WORK
+        step = TimerEngineMath.tick(step.state, 95_000L)
+        assertEquals(TimerPhase.WORK, step.state.phase)
+        assertEquals(2, step.state.currentSet)
+        assertEquals(TimerCue.WORK_START, step.cue)
+        assertEquals(0L, step.state.elapsedInPhaseMs)
+
+        // Work 15s on set 2 then finish
+        step = TimerEngineMath.completeCurrentSet(step.state, 110_000L)
+        assertEquals(TimerPhase.FINISHED, step.state.phase)
+        assertEquals(2, step.state.completedSets)
+        assertEquals(8, step.state.completedRepsBySet[2])
+        assertEquals(35_000L, step.state.accumulatedActualWorkMs)
+        assertEquals(TimerCue.FINISHED, step.cue)
+        // Actual total = 5s prep + 60s rest + 35s work = 100s
+        assertEquals(100L, TimerEngineMath.actualTotalDurationSec(step.state))
+    }
+
+    @Test
+    fun tempoVoiceMode_countsDownInExactSyncWithScreen() {
+        val snap = TimerRunSnapshot(
+            presetId = 11,
+            presetName = "离心引体",
+            sourceAlarmId = null,
+            prepareSec = 0,
+            workSec = 30,
+            restSec = 60,
+            sets = 1,
+            soundEnabled = true,
+            vibrationEnabled = true,
+            countdownEnabled = true,
+            keepScreenOn = true,
+            taskType = TaskType.WORKOUT,
+            exerciseMode = ExerciseMode.REPS,
+            targetReps = 2,
+            tempoConfig = TempoConfig(repPrepSec = 2, repActionSec = 4),
+            tempoCueMode = TempoCueMode.VOICE,
+            tempoEnabled = true,
+        )
+        var step = TimerEngineMath.start(snap, nowElapsedMs = 0L, nowWallMs = 0L)
+        assertEquals("第1次，准备", step.tempoSpeech)
+
+        step = TimerEngineMath.tick(step.state, 1_000L)
+        assertNull(step.tempoSpeech)
+
+        step = TimerEngineMath.tick(step.state, 2_000L)
+        assertEquals("4", step.tempoSpeech)
+
+        step = TimerEngineMath.tick(step.state, 3_000L)
+        assertEquals("3", step.tempoSpeech)
+
+        step = TimerEngineMath.tick(step.state, 4_000L)
+        assertEquals("2", step.tempoSpeech)
+
+        step = TimerEngineMath.tick(step.state, 5_000L)
+        assertEquals("1", step.tempoSpeech)
+
+        step = TimerEngineMath.tick(step.state, 6_000L)
+        assertEquals("第2次，准备", step.tempoSpeech)
+    }
 }

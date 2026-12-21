@@ -348,7 +348,9 @@ private fun TimerPresetCard(
     val specSummary = if (preset.isWorkout) {
         buildList {
             add(WorkoutProgressionEngine.formatTargetSummary(preset))
-            if (preset.isRepsMode) {
+            if (preset.isFreeRepsMode) {
+                add("自由按次")
+            } else if (preset.isTempoRepsMode) {
                 add("节拍 ${preset.tempoConfig.formatCompact()}")
             }
             if (preset.restSec > 0) add("休 ${TimerEngineMath.formatCompactDuration(preset.restSec)}")
@@ -446,7 +448,11 @@ private fun TimerPresetCard(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = TimerEngineMath.formatClock(preset.totalDurationSec),
+                    text = if (preset.isFreeRepsMode) {
+                        if (preset.totalDurationSec > 0) "休 ${TimerEngineMath.formatClock(preset.totalDurationSec)}" else "自由按次"
+                    } else {
+                        TimerEngineMath.formatClock(preset.totalDurationSec)
+                    },
                     style = MaterialTheme.typography.headlineLarge.copy(
                         fontSize = 26.sp,
                         fontWeight = FontWeight.Bold,

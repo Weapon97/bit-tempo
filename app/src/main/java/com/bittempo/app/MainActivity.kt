@@ -39,6 +39,7 @@ import com.bittempo.app.domain.model.BottomTab
 import com.bittempo.app.domain.model.TaskType
 import com.bittempo.app.domain.model.TimerPreset
 import com.bittempo.app.domain.model.WorkoutLog
+import com.bittempo.app.domain.timer.TimerEngineMath
 import com.bittempo.app.system.PermissionStatusChecker
 import com.bittempo.app.ui.alarms.AlarmDraft
 import com.bittempo.app.ui.alarms.AlarmEditorScreen
@@ -476,9 +477,13 @@ private fun BitTempoRoot(
                     onAdjustSetReps = { setNumber, delta ->
                         app.timerController.adjustSetReps(setNumber, delta)
                     },
+                    onCompleteFreeRepsSet = {
+                        app.timerController.completeCurrentSet()
+                    },
                     onApplyWorkoutFeedback = { updatedPreset, postponeAlarmIds, feedback, actualTotalReps, message ->
                         scope.launch {
                             app.repository.applyWorkoutProgression(updatedPreset, postponeAlarmIds)
+                            val totalSec = TimerEngineMath.actualTotalDurationSec(runtimeTimerState)
                             snap?.let { s ->
                                 app.repository.addWorkoutLog(
                                     WorkoutLog(
@@ -490,7 +495,7 @@ private fun BitTempoRoot(
                                         completedSets = s.sets,
                                         targetValue = if (s.isRepsMode) s.targetReps else s.workSec,
                                         actualTotalReps = actualTotalReps,
-                                        totalDurationSec = s.totalDurationSec,
+                                        totalDurationSec = totalSec,
                                         feedback = feedback,
                                         isManual = false,
                                     )
@@ -504,6 +509,7 @@ private fun BitTempoRoot(
                     },
                     onSkipAndFinishWorkout = { actualTotalReps ->
                         scope.launch {
+                            val totalSec = TimerEngineMath.actualTotalDurationSec(runtimeTimerState)
                             snap?.let { s ->
                                 app.repository.addWorkoutLog(
                                     WorkoutLog(
@@ -515,7 +521,7 @@ private fun BitTempoRoot(
                                         completedSets = s.sets,
                                         targetValue = if (s.isRepsMode) s.targetReps else s.workSec,
                                         actualTotalReps = actualTotalReps,
-                                        totalDurationSec = s.totalDurationSec,
+                                        totalDurationSec = totalSec,
                                         feedback = null,
                                         isManual = false,
                                     )

@@ -185,6 +185,7 @@ fun TimerExecutionScreen(
     onRestartFinished: () -> Unit,
     onNavigateBackToList: () -> Unit,
     onAdjustSetReps: (Int, Int) -> Unit = { _, _ -> },
+    onCompleteFreeRepsSet: () -> Unit = {},
     onApplyWorkoutFeedback: (TimerPreset, List<Long>, WorkoutFeedback, Int?, String) -> Unit = { _, _, _, _, _ -> },
     onSkipAndFinishWorkout: (Int?) -> Unit = { _ -> },
 ) {
@@ -277,6 +278,7 @@ fun TimerExecutionScreen(
                     snapshot = snapshot,
                     basePreset = currentPreset ?: presetFromSnapshot(snapshot),
                     completedRepsBySet = runtimeState.completedRepsBySet,
+                    displayTotalDurationSec = TimerEngineMath.actualTotalDurationSec(runtimeState),
                     linkedEnabledAlarms = linkedEnabledAlarms,
                     atmosphere = atmosphere,
                     onAdjustSetReps = onAdjustSetReps,
@@ -305,6 +307,7 @@ fun TimerExecutionScreen(
                 onPause = onPause,
                 onResume = onResume,
                 onAdjustSetReps = onAdjustSetReps,
+                onCompleteFreeRepsSet = onCompleteFreeRepsSet,
                 onRequestReset = {
                     wasRunningBeforeReset = runtimeState.phase.isRunning
                     if (wasRunningBeforeReset) {
@@ -375,16 +378,19 @@ private fun ActiveExecutionContent(
     onPause: () -> Unit,
     onResume: () -> Unit,
     onAdjustSetReps: (Int, Int) -> Unit,
+    onCompleteFreeRepsSet: () -> Unit,
     onRequestReset: () -> Unit,
     onRequestFinishEarly: () -> Unit,
 ) {
     val snapshot = runtimeState.snapshot ?: return
+    val isFreeRepsWork = snapshot.isFreeRepsMode && runtimeState.effectivePhase == TimerPhase.WORK
     val displaySec = TimerEngineMath.displaySeconds(runtimeState.remainingMs).toLong()
     val clockText = TimerEngineMath.formatClock(displaySec)
+    val elapsedWorkText = TimerEngineMath.formatClock(runtimeState.elapsedInPhaseMs / 1000L)
     val totalRemSec = TimerEngineMath.displaySeconds(TimerEngineMath.totalRemainingMs(runtimeState)).toLong()
     val totalRemText = TimerEngineMath.formatClock(totalRemSec)
 
-    val repProgress = if (snapshot.isRepsMode && runtimeState.effectivePhase == TimerPhase.WORK) {
+    val repProgress = if (snapshot.isTempoRepsMode && runtimeState.effectivePhase == TimerPhase.WORK) {
         TimerEngineMath.computeTempoRepProgress(
             snapshot = snapshot,
             phaseDurationMs = runtimeState.phaseDurationMs,
@@ -394,7 +400,9 @@ private fun ActiveExecutionContent(
         null
     }
 
-    val phaseProgress = if (repProgress != null && repProgress.subPhaseDurationSec > 0) {
+    val phaseProgress = if (isFreeRepsWork) {
+        1f
+    } else if (repProgress != null && repProgress.subPhaseDurationSec > 0) {
         val elapsedInPhaseMs = (runtimeState.phaseDurationMs - runtimeState.remainingMs).coerceAtLeast(0L)
         val cycleMs = snapshot.tempoConfig.repCycleSec.coerceAtLeast(1) * 1000L
         val msInCycle = (elapsedInPhaseMs % cycleMs).toFloat()
@@ -414,20 +422,20 @@ private fun ActiveExecutionContent(
 
     val phaseTitle = when (runtimeState.phase) {
         TimerPhase.PREPARE -> "准备"
-        TimerPhase.WORK -> if (repProgress != null) {
-            if (repProgress.subPhase == TempoSubPhase.PREP) {
+        TimerPhase.WORK -> when {
+            isFreeRepsWork -> "自由按次"
+            repProgress != null -> if (repProgress.subPhase == TempoSubPhase.PREP) {
                 "准备 · ${repProgress.subPhaseRemainingSec}s"
             } else {
                 "动作 · ${repProgress.subPhaseRemainingSec}s"
             }
-        } else {
-            "动作"
+            else -> "动作"
         }
         TimerPhase.REST -> "休息"
         TimerPhase.PAUSED -> {
             val orig = when (runtimeState.pausedFromPhase) {
                 TimerPhase.PREPARE -> "准备"
-                TimerPhase.WORK -> "动作"
+                TimerPhase.WORK -> if (snapshot.isFreeRepsMode) "自由按次" else "动作"
                 TimerPhase.REST -> "休息"
                 else -> ""
             }
@@ -548,7 +556,22 @@ private fun ActiveExecutionContent(
                             }
                         }
 
-                        if (repProgress != null) {
+                        if (isFreeRepsWork) {
+                            Text(
+                                text = "目标 ${snapshot.targetReps} 次",
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontSize = 40.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                style = MaterialTheme.typography.displayLarge.copy(fontFeatureSettings = "tnum"),
+                                maxLines = 1,
+                                textAlign = TextAlign.Center,
+                            )
+                            Text(
+                                text = "本组已用 $elapsedWorkText",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                            )
+                        } else if (repProgress != null) {
                             Text(
                                 text = "${repProgress.currentRep}/${repProgress.totalReps}",
                                 color = MaterialTheme.colorScheme.onSurface,
@@ -621,6 +644,38 @@ private fun ActiveExecutionContent(
                     color = atmosphere.accent,
                     trackColor = atmosphere.accent.copy(alpha = 0.16f),
                 )
+            }
+
+            // Prominent manual complete CTA during free-reps WORK phase
+            if (isFreeRepsWork && runtimeState.phase.isRunning) {
+                val completeLabel = when {
+                    runtimeState.currentSet >= snapshot.sets -> "完成全部训练"
+                    snapshot.restSec > 0 -> "完成第 ${runtimeState.currentSet} 组 · 开始休息"
+                    else -> "完成第 ${runtimeState.currentSet} 组 · 下一组"
+                }
+                Button(
+                    onClick = onCompleteFreeRepsSet,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(56.dp),
+                    shape = RoundedCornerShape(28.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = atmosphere.accent,
+                        contentColor = Color.White,
+                    ),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Check,
+                        contentDescription = null,
+                        modifier = Modifier.size(22.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = completeLabel,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
             }
 
             // Large +/- rep adjustment card during REST in REPS mode
@@ -940,6 +995,7 @@ private fun presetFromSnapshot(snapshot: TimerRunSnapshot): TimerPreset = TimerP
     tempoCueMode = snapshot.tempoCueMode,
     progressionStep = snapshot.progressionStep,
     maxTargetValue = snapshot.maxTargetValue,
+    tempoEnabled = snapshot.tempoEnabled,
 )
 
 @Composable
@@ -1039,6 +1095,7 @@ private fun WorkoutFinishedContent(
     snapshot: TimerRunSnapshot,
     basePreset: TimerPreset,
     completedRepsBySet: Map<Int, Int>,
+    displayTotalDurationSec: Long,
     linkedEnabledAlarms: List<PeriodicAlarm>,
     atmosphere: PhaseAtmosphere,
     onAdjustSetReps: (Int, Int) -> Unit,
@@ -1182,7 +1239,7 @@ private fun WorkoutFinishedContent(
                 thickness = 0.5.dp,
                 color = MaterialTheme.colorScheme.outlineVariant,
             )
-            SummaryMetricRow("总计时时长", TimerEngineMath.formatClock(snapshot.totalDurationSec))
+            SummaryMetricRow("总计时时长", TimerEngineMath.formatClock(displayTotalDurationSec))
         }
 
         // 3-tier RM subjective feedback cards

@@ -348,15 +348,15 @@ fun IntervalRhythmBar(
     } else {
         if (isDark) ModeColors.LifeAccentDark else ModeColors.LifeAccentLight
     }
-    val effectiveWork = preset.effectiveWorkSec
-    val segments = remember(preset.prepareSec, effectiveWork, preset.restSec, preset.sets, workColor) {
+    val workWeight = if (preset.isFreeRepsMode) 18f else preset.effectiveWorkSec.toFloat().coerceAtLeast(4f)
+    val segments = remember(preset.prepareSec, workWeight, preset.restSec, preset.sets, workColor) {
         val list = mutableListOf<Pair<Float, Color>>()
         if (preset.prepareSec > 0) {
             list.add(preset.prepareSec.toFloat().coerceAtLeast(3f) to PhaseColors.PrepareBg)
         }
         val visualSets = preset.sets.coerceAtMost(6)
         for (i in 1..visualSets) {
-            list.add(effectiveWork.toFloat().coerceAtLeast(4f) to workColor)
+            list.add(workWeight to workColor)
             if (i < visualSets && preset.restSec > 0) {
                 list.add(preset.restSec.toFloat().coerceAtLeast(4f) to PhaseColors.RestBg)
             }
