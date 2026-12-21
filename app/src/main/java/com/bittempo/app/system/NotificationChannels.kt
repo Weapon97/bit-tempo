@@ -11,6 +11,7 @@ object NotificationChannels {
     const val TIMER_RUNNING = "bittempo_timer_running"
     const val TIMER_COMPLETED = "bittempo_timer_completed"
 
+    const val NOTIF_ID_ALARM_PREPARING = 1000
     const val NOTIF_ID_ALARM_RINGING = 1001
     const val NOTIF_ID_ALARM_MISSED_BASE = 2000
     const val NOTIF_ID_TIMER_RUNNING = 3001

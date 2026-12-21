@@ -71,11 +71,15 @@ class AlarmRingingActivity : ComponentActivity() {
         setContent {
             val settings by app.settingsRepository.settingsFlow.collectAsState(initial = null)
             val activeAlarms by AlarmRingingService.activeAlarmsFlow.collectAsState()
+            val isRinging by AlarmRingingService.isRingingFlow.collectAsState()
             val runtimeTimerState by app.timerController.state.collectAsState()
             var pendingConflict by remember { mutableStateOf<Pair<RingingAlarmItem, TimerPreset>?>(null) }
 
-            LaunchedEffect(activeAlarms) {
-                if (activeAlarms.isEmpty()) {
+            var hasSeenAlarm by remember { mutableStateOf(activeAlarms.isNotEmpty()) }
+            LaunchedEffect(activeAlarms, isRinging) {
+                if (activeAlarms.isNotEmpty()) {
+                    hasSeenAlarm = true
+                } else if (hasSeenAlarm || !isRinging) {
                     finish()
                 }
             }
@@ -168,14 +172,14 @@ class AlarmRingingActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             setShowWhenLocked(true)
             setTurnScreenOn(true)
-        } else {
-            @Suppress("DEPRECATION")
-            window.addFlags(
-                WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
-                    WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
-            )
         }
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        @Suppress("DEPRECATION")
+        window.addFlags(
+            WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or
+                WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or
+                WindowManager.LayoutParams.FLAG_ALLOW_LOCK_WHILE_SCREEN_ON,
+        )
     }
 }
 
@@ -377,14 +381,18 @@ private fun RingingAlarmCard(
         }
 
         Spacer(Modifier.height(14.dp))
-        TextButton(
+        Button(
             onClick = onDismiss,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(52.dp),
-            colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFFF87171)),
+                .height(56.dp),
+            shape = RoundedCornerShape(24.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = Color(0xFFDC2626),
+                contentColor = Color.White,
+            ),
         ) {
-            Text("关闭闹钟", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Text("关闭闹钟", fontSize = 17.sp, fontWeight = FontWeight.Bold)
         }
     }
 }

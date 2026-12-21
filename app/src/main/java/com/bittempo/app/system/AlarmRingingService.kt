@@ -56,8 +56,19 @@ class AlarmRingingService : Service() {
             ACTION_TRIGGER -> {
                 val alarmId = intent.getLongExtra(EXTRA_ALARM_ID, -1L)
                 val isSnooze = intent.getBooleanExtra(EXTRA_IS_SNOOZE, false)
-                // Promote to foreground immediately to satisfy Android 8+ startForegroundService SLA
-                startForegroundCompat(buildNotification(_activeAlarms.value.firstOrNull()))
+                // Promote to foreground immediately to satisfy Android 8+ SLA WITHOUT firing a premature
+                // fullScreenIntent while Room is still loading the alarm payload.
+                if (_activeAlarms.value.isEmpty()) {
+                    startForegroundCompat(
+                        NotificationChannels.NOTIF_ID_ALARM_PREPARING,
+                        buildPreparingNotification(),
+                    )
+                } else {
+                    startForegroundCompat(
+                        NotificationChannels.NOTIF_ID_ALARM_RINGING,
+                        buildNotification(_activeAlarms.value.firstOrNull()),
+                    )
+                }
                 if (alarmId > 0L) {
                     serviceScope.launch { handleTrigger(alarmId, isSnooze) }
                 } else if (_activeAlarms.value.isEmpty()) {
@@ -96,7 +107,16 @@ class AlarmRingingService : Service() {
         _isRinging.value = true
 
         acquireWakeLock(settings.alarmAutoStopMinutes)
-        startForegroundCompat(buildNotification(updated.firstOrNull()))
+        pulseScreenWakeUp()
+
+        // Post the REAL ringing notification under a fresh ID so Android fires fullScreenIntent
+        // reliably after _activeAlarms is populated, then cancel the preparing placeholder.
+        startForegroundCompat(
+            NotificationChannels.NOTIF_ID_ALARM_RINGING,
+            buildNotification(updated.firstOrNull()),
+        )
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        nm.cancel(NotificationChannels.NOTIF_ID_ALARM_PREPARING)
 
         // Start a single audio/vibration stream if not already playing (PRD Section 6: multi-alarm single ringtone)
         if (!audioMuted && mediaPlayer == null && updated.any { it.soundEnabled }) {
@@ -194,7 +214,10 @@ class AlarmRingingService : Service() {
         if (remaining.isEmpty()) {
             stopSelfSafely()
         } else {
-            startForegroundCompat(buildNotification(remaining.first()))
+            startForegroundCompat(
+                NotificationChannels.NOTIF_ID_ALARM_RINGING,
+                buildNotification(remaining.first()),
+            )
         }
     }
 
@@ -242,6 +265,16 @@ class AlarmRingingService : Service() {
         }
     }
 
+    private fun buildPreparingNotification(): Notification =
+        NotificationCompat.Builder(this, NotificationChannels.ALARM_RINGING)
+            .setSmallIcon(R.drawable.ic_stat_bittempo)
+            .setContentTitle("闹钟正在触发…")
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setOngoing(true)
+            .build()
+
     private fun buildNotification(primary: RingingAlarmItem?): Notification {
         val fullScreenIntent = Intent(this, AlarmRingingActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -253,12 +286,12 @@ class AlarmRingingService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-        val dismissPi = PendingIntent.getService(
+        val dismissPi = PendingIntent.getBroadcast(
             this,
             9002,
-            Intent(this, AlarmRingingService::class.java).apply {
-                action = ACTION_DISMISS
-                putExtra(EXTRA_ALARM_ID, primary?.alarmId ?: -1L)
+            Intent(this, AlarmReceiver::class.java).apply {
+                action = AlarmReceiver.ACTION_DISMISS_ALARM
+                putExtra(AlarmReceiver.EXTRA_ALARM_ID, primary?.alarmId ?: -1L)
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
@@ -269,6 +302,10 @@ class AlarmRingingService : Service() {
             primary.linkedPreset != null -> "已关联「${primary.linkedPreset.name}」，点击开始计时或关闭"
             else -> "${primary.intervalLabel} · 点击查看提醒"
         }
+
+        val dismissAction = NotificationCompat.Action.Builder(0, "关闭闹钟", dismissPi)
+            .setAuthenticationRequired(false)
+            .build()
 
         val builder = NotificationCompat.Builder(this, NotificationChannels.ALARM_RINGING)
             .setSmallIcon(R.drawable.ic_stat_bittempo)
@@ -281,33 +318,49 @@ class AlarmRingingService : Service() {
             .setAutoCancel(false)
             .setContentIntent(fullScreenPi)
             .setFullScreenIntent(fullScreenPi, true)
-            .addAction(0, "关闭闹钟", dismissPi)
+            .addAction(dismissAction)
 
         if (primary != null && primary.snoozeMinutes > 0) {
-            val snoozePi = PendingIntent.getService(
+            val snoozePi = PendingIntent.getBroadcast(
                 this,
                 9003,
-                Intent(this, AlarmRingingService::class.java).apply {
-                    action = ACTION_SNOOZE
-                    putExtra(EXTRA_ALARM_ID, primary.alarmId)
+                Intent(this, AlarmReceiver::class.java).apply {
+                    action = AlarmReceiver.ACTION_SNOOZE_ALARM
+                    putExtra(AlarmReceiver.EXTRA_ALARM_ID, primary.alarmId)
                 },
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
-            builder.addAction(0, "${primary.snoozeMinutes} 分钟后提醒", snoozePi)
+            val snoozeAction = NotificationCompat.Action.Builder(0, "${primary.snoozeMinutes} 分钟后提醒", snoozePi)
+                .setAuthenticationRequired(false)
+                .build()
+            builder.addAction(snoozeAction)
         }
 
         return builder.build()
     }
 
-    private fun startForegroundCompat(notification: Notification) {
+    private fun startForegroundCompat(notificationId: Int, notification: Notification) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(
-                NotificationChannels.NOTIF_ID_ALARM_RINGING,
+                notificationId,
                 notification,
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
             )
         } else {
-            startForeground(NotificationChannels.NOTIF_ID_ALARM_RINGING, notification)
+            startForeground(notificationId, notification)
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun pulseScreenWakeUp() {
+        val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+        if (pm.isInteractive) return
+        runCatching {
+            val screenLock = pm.newWakeLock(
+                PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP,
+                "BitTempo:AlarmScreenWake",
+            ).apply { setReferenceCounted(false) }
+            screenLock.acquire(3_000L)
         }
     }
 
@@ -334,6 +387,9 @@ class AlarmRingingService : Service() {
         releaseWakeLock()
         _isRinging.value = false
         audioMuted = false
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        nm.cancel(NotificationChannels.NOTIF_ID_ALARM_PREPARING)
+        nm.cancel(NotificationChannels.NOTIF_ID_ALARM_RINGING)
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -377,6 +433,19 @@ class AlarmRingingService : Service() {
             } else {
                 _activeAlarms.value = _activeAlarms.value.filterNot { it.alarmId == alarmId }
                 if (_activeAlarms.value.isEmpty()) _isRinging.value = false
+            }
+        }
+
+        fun dismissAlarm(context: Context, alarmId: Long) {
+            val svc = instance
+            if (svc != null) {
+                svc.dismissAlarmInternal(alarmId)
+            } else {
+                _activeAlarms.value = _activeAlarms.value.filterNot { it.alarmId == alarmId }
+                if (_activeAlarms.value.isEmpty()) _isRinging.value = false
+                val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                nm.cancel(NotificationChannels.NOTIF_ID_ALARM_PREPARING)
+                nm.cancel(NotificationChannels.NOTIF_ID_ALARM_RINGING)
             }
         }
 
