@@ -2,6 +2,10 @@ package com.bittempo.app.data.db
 
 import androidx.room.Entity
 import androidx.room.PrimaryKey
+import com.bittempo.app.domain.model.ExerciseMode
+import com.bittempo.app.domain.model.TaskType
+import com.bittempo.app.domain.model.TempoConfig
+import com.bittempo.app.domain.model.TempoCueMode
 import com.bittempo.app.domain.model.TimerPhase
 import com.bittempo.app.domain.model.TimerRunSnapshot
 import com.bittempo.app.domain.model.TimerRuntimeState
@@ -32,6 +36,16 @@ data class ActiveTimerStateEntity(
     val cuedCountdownMask: Int,
     val startedAtWallMs: Long,
     val accumulatedPauseMs: Long,
+    val taskType: String = "LIFE",
+    val exerciseMode: String = "TIME",
+    val targetReps: Int = 5,
+    val repPrepSec: Int = 2,
+    val repActionSec: Int = 4,
+    val tempoCueMode: String = "BEEP",
+    val progressionStep: Int = 5,
+    val maxTargetValue: Int? = null,
+    val lastTempoBeatKey: Int = -1,
+    val completedRepsSerialized: String = "",
 ) {
     fun toRuntimeState(): TimerRuntimeState = TimerRuntimeState(
         taskId = taskId,
@@ -47,6 +61,16 @@ data class ActiveTimerStateEntity(
             vibrationEnabled = vibrationEnabled,
             countdownEnabled = countdownEnabled,
             keepScreenOn = keepScreenOn,
+            taskType = TaskType.fromName(taskType),
+            exerciseMode = ExerciseMode.fromName(exerciseMode),
+            targetReps = targetReps.coerceIn(1, 200),
+            tempoConfig = TempoConfig(
+                repPrepSec = repPrepSec.coerceIn(0, 30),
+                repActionSec = repActionSec.coerceIn(1, 60),
+            ),
+            tempoCueMode = TempoCueMode.fromName(tempoCueMode),
+            progressionStep = progressionStep.coerceIn(1, 300),
+            maxTargetValue = maxTargetValue?.takeIf { it >= 1 },
         ),
         phase = runCatching { TimerPhase.valueOf(phase) }.getOrElse { TimerPhase.IDLE },
         pausedFromPhase = pausedFromPhase?.let { runCatching { TimerPhase.valueOf(it) }.getOrNull() },
@@ -59,9 +83,25 @@ data class ActiveTimerStateEntity(
         startedAtWallMs = startedAtWallMs,
         pausedAtElapsedMs = null,
         accumulatedPauseMs = accumulatedPauseMs,
+        lastTempoBeatKey = lastTempoBeatKey,
+        completedRepsBySet = deserializeReps(completedRepsSerialized),
     )
 
     companion object {
+        private fun serializeReps(map: Map<Int, Int>): String =
+            map.entries.sortedBy { it.key }.joinToString(",") { "${it.key}:${it.value}" }
+
+        private fun deserializeReps(raw: String): Map<Int, Int> {
+            if (raw.isBlank()) return emptyMap()
+            return raw.split(",").mapNotNull { entry ->
+                val parts = entry.split(":")
+                if (parts.size != 2) return@mapNotNull null
+                val setIdx = parts[0].toIntOrNull() ?: return@mapNotNull null
+                val reps = parts[1].toIntOrNull() ?: return@mapNotNull null
+                setIdx to reps
+            }.toMap()
+        }
+
         fun fromRuntimeState(state: TimerRuntimeState, nowElapsedMs: Long, nowWallMs: Long): ActiveTimerStateEntity? {
             val snap = state.snapshot ?: return null
             if (!state.phase.isActiveTask) return null
@@ -95,6 +135,16 @@ data class ActiveTimerStateEntity(
                 cuedCountdownMask = state.cuedCountdownMask,
                 startedAtWallMs = state.startedAtWallMs,
                 accumulatedPauseMs = state.accumulatedPauseMs,
+                taskType = snap.taskType.name,
+                exerciseMode = snap.exerciseMode.name,
+                targetReps = snap.targetReps.coerceIn(1, 200),
+                repPrepSec = snap.tempoConfig.repPrepSec.coerceIn(0, 30),
+                repActionSec = snap.tempoConfig.repActionSec.coerceIn(1, 60),
+                tempoCueMode = snap.tempoCueMode.name,
+                progressionStep = snap.progressionStep.coerceIn(1, 300),
+                maxTargetValue = snap.maxTargetValue?.takeIf { it >= 1 },
+                lastTempoBeatKey = state.lastTempoBeatKey,
+                completedRepsSerialized = serializeReps(state.completedRepsBySet),
             )
         }
     }

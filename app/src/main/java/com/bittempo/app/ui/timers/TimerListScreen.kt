@@ -32,6 +32,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -45,6 +47,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -54,14 +57,19 @@ import androidx.compose.ui.unit.sp
 import com.bittempo.app.R
 import com.bittempo.app.domain.alarm.AlarmScheduleCalculator
 import com.bittempo.app.domain.model.PeriodicAlarm
+import com.bittempo.app.domain.model.TaskType
 import com.bittempo.app.domain.model.TimerPreset
 import com.bittempo.app.domain.model.TimerRuntimeState
 import com.bittempo.app.domain.timer.TimerEngineMath
+import com.bittempo.app.domain.workout.WorkoutProgressionEngine
 import com.bittempo.app.ui.components.ActiveTimerBanner
 import com.bittempo.app.ui.components.CircularPlayButton
 import com.bittempo.app.ui.components.IntervalRhythmBar
+import com.bittempo.app.ui.components.ModeFilterRow
 import com.bittempo.app.ui.components.OrangeFab
+import com.bittempo.app.ui.components.TaskModeBadge
 import com.bittempo.app.ui.components.TickCard
+import com.bittempo.app.ui.theme.ModeColors
 
 @Composable
 fun TimerListScreen(
@@ -69,6 +77,7 @@ fun TimerListScreen(
     alarms: List<PeriodicAlarm>,
     use24Hour: Boolean,
     runtimeTimerState: TimerRuntimeState,
+    snackbarHostState: SnackbarHostState,
     onCreatePreset: () -> Unit,
     onEditPreset: (Long) -> Unit,
     onStartPreset: (TimerPreset) -> Unit,
@@ -80,11 +89,18 @@ fun TimerListScreen(
         alarms.filter { it.timerPresetId != null }.groupBy { it.timerPresetId!! }
     }
 
+    var selectedFilter by remember { mutableStateOf<TaskType?>(null) }
+    val showFilterRow = presets.size >= 2 || presets.any { it.isWorkout }
+    val filteredPresets = remember(presets, selectedFilter) {
+        if (selectedFilter == null) presets else presets.filter { it.taskType == selectedFilter }
+    }
+
     var presetPendingDelete by remember { mutableStateOf<TimerPreset?>(null) }
     var presetShowingLinks by remember { mutableStateOf<TimerPreset?>(null) }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         floatingActionButton = {
             if (presets.isNotEmpty()) {
                 OrangeFab(
@@ -125,6 +141,14 @@ fun TimerListScreen(
                 ActiveTimerBanner(
                     runtimeState = runtimeTimerState,
                     onReturnToTimer = onReturnToActiveTimer,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+                )
+            }
+
+            if (presets.isNotEmpty() && showFilterRow) {
+                ModeFilterRow(
+                    selected = selectedFilter,
+                    onSelect = { selectedFilter = it },
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
                 )
             }
@@ -180,13 +204,34 @@ fun TimerListScreen(
                         }
                     }
                 }
+            } else if (filteredPresets.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 36.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            text = "暂无${selectedFilter?.label ?: ""}预设",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        TextButton(onClick = { selectedFilter = null }) {
+                            Text("查看全部")
+                        }
+                    }
+                }
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 92.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    items(presets, key = { it.id }) { preset ->
+                    items(filteredPresets, key = { it.id }) { preset ->
                         val linked = alarmsByPreset[preset.id].orEmpty()
                         TimerPresetCard(
                             preset = preset,
@@ -293,13 +338,31 @@ private fun TimerPresetCard(
     onDeleteRequest: () -> Unit,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val linkColor = if (preset.isWorkout) {
+        if (isDark) ModeColors.WorkoutAccentDark else ModeColors.WorkoutAccentLight
+    } else {
+        if (isDark) ModeColors.LifeAccentDark else ModeColors.LifeAccentLight
+    }
 
-    val specSummary = buildList {
-        if (preset.prepareSec > 0) add("准备 ${TimerEngineMath.formatDurationChinese(preset.prepareSec.toLong())}")
-        add("动作 ${TimerEngineMath.formatDurationChinese(preset.workSec.toLong())}")
-        if (preset.restSec > 0) add("休息 ${TimerEngineMath.formatDurationChinese(preset.restSec.toLong())}")
-        add("${preset.sets} 组")
-    }.joinToString(" · ")
+    val specSummary = if (preset.isWorkout) {
+        buildList {
+            add(WorkoutProgressionEngine.formatTargetSummary(preset))
+            if (preset.isRepsMode) {
+                add("节拍 ${preset.tempoConfig.formatCompact()}")
+            }
+            if (preset.restSec > 0) add("休 ${TimerEngineMath.formatCompactDuration(preset.restSec)}")
+            val stepUnit = if (preset.isRepsMode) "次" else "秒"
+            add("±${preset.progressionStep}$stepUnit")
+        }.joinToString(" · ")
+    } else {
+        buildList {
+            if (preset.prepareSec > 0) add("准备 ${TimerEngineMath.formatDurationChinese(preset.prepareSec.toLong())}")
+            add("动作 ${TimerEngineMath.formatDurationChinese(preset.workSec.toLong())}")
+            if (preset.restSec > 0) add("休息 ${TimerEngineMath.formatDurationChinese(preset.restSec.toLong())}")
+            add("${preset.sets} 组")
+        }.joinToString(" · ")
+    }
 
     TickCard(
         modifier = Modifier
@@ -315,13 +378,23 @@ private fun TimerPresetCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text(
-                text = preset.name,
-                style = MaterialTheme.typography.titleLarge.copy(fontSize = 18.sp),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+            Row(
                 modifier = Modifier.weight(1f),
-            )
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = preset.name,
+                    style = MaterialTheme.typography.titleLarge.copy(fontSize = 18.sp),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                TaskModeBadge(
+                    taskType = preset.taskType,
+                    extraLabel = if (preset.isWorkout) preset.exerciseMode.label else null,
+                )
+            }
             Box {
                 IconButton(
                     onClick = { menuExpanded = true },
@@ -395,12 +468,12 @@ private fun TimerPresetCard(
                             imageVector = Icons.Default.Alarm,
                             contentDescription = null,
                             modifier = Modifier.size(13.dp),
-                            tint = MaterialTheme.colorScheme.primary,
+                            tint = linkColor,
                         )
                         Text(
                             text = "已关联 $linkedCount 个闹钟",
                             style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
-                            color = MaterialTheme.colorScheme.primary,
+                            color = linkColor,
                         )
                     }
                 }

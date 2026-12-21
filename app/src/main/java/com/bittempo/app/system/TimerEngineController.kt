@@ -55,7 +55,7 @@ class TimerEngineController(
             step
         }
         persistStateAsync(result.state, nowElapsed, nowWall)
-        result.cue?.let { playCueAsync(it, snapshot) }
+        result.cue?.let { playCueAsync(it, snapshot, result.tempoSpeech) }
         ensureForegroundServiceRunning()
     }
 
@@ -71,7 +71,7 @@ class TimerEngineController(
         }
         persistStateAsync(result.state, nowElapsed, nowWall)
         result.state.snapshot?.let { snap ->
-            result.cue?.let { playCueAsync(it, snap) }
+            result.cue?.let { playCueAsync(it, snap, result.tempoSpeech) }
         }
         updateForegroundService()
     }
@@ -88,7 +88,7 @@ class TimerEngineController(
         }
         persistStateAsync(result.state, nowElapsed, nowWall)
         result.state.snapshot?.let { snap ->
-            result.cue?.let { playCueAsync(it, snap) }
+            result.cue?.let { playCueAsync(it, snap, result.tempoSpeech) }
         }
         ensureForegroundServiceRunning()
     }
@@ -112,6 +112,28 @@ class TimerEngineController(
         stopForegroundService()
     }
 
+    fun adjustSetReps(setNumber: Int, delta: Int) {
+        val current = _state.value
+        val snap = current.snapshot ?: return
+        val existing = current.completedRepsBySet[setNumber] ?: snap.targetReps
+        setSetReps(setNumber, existing + delta)
+    }
+
+    fun setSetReps(setNumber: Int, reps: Int) {
+        val nowElapsed = SystemClock.elapsedRealtime()
+        val nowWall = System.currentTimeMillis()
+        val updated = synchronized(lock) {
+            val current = _state.value
+            if (current.snapshot == null) return
+            val next = TimerEngineMath.updateCompletedReps(current, setNumber, reps)
+            _state.value = next
+            next
+        }
+        if (updated.phase.isActiveTask) {
+            persistStateAsync(updated, nowElapsed, nowWall)
+        }
+    }
+
     /**
      * Called by TimerForegroundService on every 100ms tick (and when UI resumes).
      */
@@ -128,7 +150,7 @@ class TimerEngineController(
 
         val snap = result.state.snapshot
         if (result.cue != null && snap != null) {
-            playCueAsync(result.cue, snap)
+            playCueAsync(result.cue, snap, result.tempoSpeech)
         }
         if (result.phaseChanged) {
             if (result.state.phase == TimerPhase.FINISHED) {
@@ -191,13 +213,13 @@ class TimerEngineController(
         }
     }
 
-    private fun playCueAsync(cue: TimerCue, snapshot: TimerRunSnapshot) {
+    private fun playCueAsync(cue: TimerCue, snapshot: TimerRunSnapshot, tempoSpeech: String? = null) {
         scope.launch(Dispatchers.IO) {
             val settings = settingsRepository.getSnapshot()
-            soundEngine.playTimerCue(
+            soundEngine.playTempoOrTimerCue(
                 cue = cue,
-                soundEnabled = snapshot.soundEnabled,
-                vibrationEnabled = snapshot.vibrationEnabled,
+                speechText = tempoSpeech,
+                snapshot = snapshot,
                 focusMode = settings.audioFocusMode,
                 suppressBecauseAlarmRinging = AlarmRingingService.isRingingFlow.value,
             )

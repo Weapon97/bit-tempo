@@ -34,6 +34,68 @@ enum class BottomTab(val route: String, val label: String) {
     }
 }
 
+enum class TaskType(val label: String) {
+    LIFE("生活"),
+    WORKOUT("运动");
+
+    companion object {
+        fun fromName(value: String?): TaskType = entries.firstOrNull { it.name == value } ?: LIFE
+    }
+}
+
+enum class ExerciseMode(val label: String) {
+    TIME("计时"),
+    REPS("按次");
+
+    companion object {
+        fun fromName(value: String?): ExerciseMode = entries.firstOrNull { it.name == value } ?: TIME
+    }
+}
+
+enum class TempoCueMode(val label: String) {
+    BEEP("嘀声节拍"),
+    VOICE("语音引导"),
+    SILENT("仅倒计时");
+
+    companion object {
+        fun fromName(value: String?): TempoCueMode = entries.firstOrNull { it.name == value } ?: BEEP
+    }
+}
+
+enum class WorkoutFeedback(val label: String, val subtitle: String) {
+    EASY("轻松", "有余力 · 触发进阶"),
+    JUST_RIGHT("刚好", "接近力竭 · 保持巩固"),
+    HARD("吃力", "动作变形/未完成 · 适度降阶"),
+}
+
+data class TempoConfig(
+    val repPrepSec: Int = 2,
+    val repActionSec: Int = 4,
+) {
+    val repCycleSec: Int
+        get() = repPrepSec.coerceAtLeast(0) + repActionSec.coerceAtLeast(1)
+
+    fun formatCompact(): String = if (repPrepSec > 0) {
+        "准备${repPrepSec}s / 动作${repActionSec}s"
+    } else {
+        "动作${repActionSec}s"
+    }
+}
+
+enum class TempoSubPhase {
+    PREP,
+    ACTION,
+}
+
+data class TempoRepProgress(
+    val currentRep: Int,
+    val totalReps: Int,
+    val subPhase: TempoSubPhase,
+    val subPhaseRemainingSec: Int,
+    val subPhaseElapsedSec: Int,
+    val subPhaseDurationSec: Int,
+)
+
 data class PeriodicAlarm(
     val id: Long = 0L,
     val name: String = "闹钟",
@@ -52,7 +114,10 @@ data class PeriodicAlarm(
     val nextTriggerAt: Long? = null,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
-)
+    val taskType: TaskType = TaskType.LIFE,
+) {
+    fun effectiveTaskType(linkedPreset: TimerPreset?): TaskType = linkedPreset?.taskType ?: taskType
+}
 
 data class TimerPreset(
     val id: Long = 0L,
@@ -68,8 +133,23 @@ data class TimerPreset(
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
     val lastUsedAt: Long? = null,
+    val taskType: TaskType = TaskType.LIFE,
+    val exerciseMode: ExerciseMode = ExerciseMode.TIME,
+    val targetReps: Int = 5,
+    val tempoConfig: TempoConfig = TempoConfig(),
+    val tempoCueMode: TempoCueMode = TempoCueMode.BEEP,
+    val progressionStep: Int = 5,
+    val maxTargetValue: Int? = null,
 ) {
-    val totalWorkSec: Long get() = workSec.toLong() * sets.toLong()
+    val isWorkout: Boolean get() = taskType == TaskType.WORKOUT
+    val isRepsMode: Boolean get() = isWorkout && exerciseMode == ExerciseMode.REPS
+    val effectiveWorkSec: Int
+        get() = if (isRepsMode) {
+            targetReps.coerceAtLeast(1) * tempoConfig.repCycleSec
+        } else {
+            workSec
+        }
+    val totalWorkSec: Long get() = effectiveWorkSec.toLong() * sets.toLong()
     val totalRestSec: Long get() = restSec.toLong() * (sets - 1).coerceAtLeast(0).toLong()
     val totalDurationSec: Long get() = prepareSec.toLong() + totalWorkSec + totalRestSec
 }
@@ -86,8 +166,23 @@ data class TimerRunSnapshot(
     val vibrationEnabled: Boolean,
     val countdownEnabled: Boolean,
     val keepScreenOn: Boolean,
+    val taskType: TaskType = TaskType.LIFE,
+    val exerciseMode: ExerciseMode = ExerciseMode.TIME,
+    val targetReps: Int = 5,
+    val tempoConfig: TempoConfig = TempoConfig(),
+    val tempoCueMode: TempoCueMode = TempoCueMode.BEEP,
+    val progressionStep: Int = 5,
+    val maxTargetValue: Int? = null,
 ) {
-    val totalWorkSec: Long get() = workSec.toLong() * sets.toLong()
+    val isWorkout: Boolean get() = taskType == TaskType.WORKOUT
+    val isRepsMode: Boolean get() = isWorkout && exerciseMode == ExerciseMode.REPS
+    val effectiveWorkSec: Int
+        get() = if (isRepsMode) {
+            targetReps.coerceAtLeast(1) * tempoConfig.repCycleSec
+        } else {
+            workSec
+        }
+    val totalWorkSec: Long get() = effectiveWorkSec.toLong() * sets.toLong()
     val totalRestSec: Long get() = restSec.toLong() * (sets - 1).coerceAtLeast(0).toLong()
     val totalDurationSec: Long get() = prepareSec.toLong() + totalWorkSec + totalRestSec
 
@@ -105,6 +200,13 @@ data class TimerRunSnapshot(
                 vibrationEnabled = preset.vibrationEnabled,
                 countdownEnabled = preset.countdownEnabled,
                 keepScreenOn = preset.keepScreenOn,
+                taskType = preset.taskType,
+                exerciseMode = preset.exerciseMode,
+                targetReps = preset.targetReps,
+                tempoConfig = preset.tempoConfig,
+                tempoCueMode = preset.tempoCueMode,
+                progressionStep = preset.progressionStep,
+                maxTargetValue = preset.maxTargetValue,
             )
     }
 }
@@ -131,6 +233,9 @@ enum class TimerCue {
     REST_START,
     FINISHED,
     PAUSE_RESUME,
+    TEMPO_REP_PREP,
+    TEMPO_REP_ACTION,
+    TEMPO_SEC_TICK,
 }
 
 data class TimerRuntimeState(
@@ -147,6 +252,8 @@ data class TimerRuntimeState(
     val startedAtWallMs: Long = 0L,
     val pausedAtElapsedMs: Long? = null,
     val accumulatedPauseMs: Long = 0L,
+    val lastTempoBeatKey: Int = -1,
+    val completedRepsBySet: Map<Int, Int> = emptyMap(),
 ) {
     val effectivePhase: TimerPhase
         get() = if (phase == TimerPhase.PAUSED) (pausedFromPhase ?: TimerPhase.WORK) else phase

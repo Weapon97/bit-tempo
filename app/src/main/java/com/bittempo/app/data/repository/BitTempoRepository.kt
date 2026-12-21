@@ -136,6 +136,39 @@ class BitTempoRepository(
         return saveAlarm(existing.copy(skippedDate = null))
     }
 
+    suspend fun postponeAlarmByDays(alarmId: Long, days: Int = 1): SaveAlarmResult? {
+        val existing = getAlarm(alarmId) ?: return null
+        if (!existing.enabled) return null
+        val now = Instant.now()
+        val postponedStart = AlarmScheduleCalculator.computePostponedStartDate(
+            alarm = existing,
+            postponeDays = days,
+            now = now,
+            zone = ZoneId.systemDefault(),
+        )
+        return saveAlarm(
+            existing.copy(
+                startDate = postponedStart,
+                skippedDate = null,
+                snoozeUntil = null,
+            )
+        )
+    }
+
+    suspend fun applyWorkoutProgression(
+        updatedPreset: TimerPreset,
+        postponeAlarmIds: List<Long> = emptyList(),
+    ): List<SaveAlarmResult> {
+        if (updatedPreset.id > 0L && presetDao.getById(updatedPreset.id) != null) {
+            savePreset(updatedPreset)
+        }
+        val results = mutableListOf<SaveAlarmResult>()
+        for (alarmId in postponeAlarmIds.distinct()) {
+            postponeAlarmByDays(alarmId, days = 1)?.let { results.add(it) }
+        }
+        return results
+    }
+
     suspend fun deleteAlarm(alarmId: Long) {
         alarmScheduler.cancelAllForAlarm(alarmId)
         alarmDao.deleteById(alarmId)
@@ -286,6 +319,13 @@ class BitTempoRepository(
             workSec = preset.workSec.coerceIn(1, 86400),
             restSec = preset.restSec.coerceIn(0, 86400),
             sets = preset.sets.coerceIn(1, 999),
+            targetReps = preset.targetReps.coerceIn(1, 200),
+            tempoConfig = preset.tempoConfig.copy(
+                repPrepSec = preset.tempoConfig.repPrepSec.coerceIn(0, 30),
+                repActionSec = preset.tempoConfig.repActionSec.coerceIn(1, 60),
+            ),
+            progressionStep = preset.progressionStep.coerceIn(1, 300),
+            maxTargetValue = preset.maxTargetValue?.takeIf { it >= 1 },
             createdAt = existing?.createdAt ?: nowMs,
             updatedAt = nowMs,
             lastUsedAt = existing?.lastUsedAt ?: preset.lastUsedAt,

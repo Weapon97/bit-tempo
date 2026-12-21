@@ -44,6 +44,24 @@ object PhaseColors {
     val FinishedFg = Color(0xFFFFFFFF)
 }
 
+// Dual-mode identity colors: LIFE uses calm cool slate-blue; WORKOUT uses energetic warm orange & electric blue.
+object ModeColors {
+    val LifeAccentLight = Color(0xFF3B6B8C)
+    val LifeAccentDark = Color(0xFF7FB3D5)
+    val LifeBadgeBgLight = Color(0xFFE7F0F7)
+    val LifeBadgeBgDark = Color(0xFF1E2E3B)
+    val LifeBadgeFgLight = Color(0xFF254A63)
+    val LifeBadgeFgDark = Color(0xFFC5DFF2)
+
+    val WorkoutAccentLight = BrandColors.Orange
+    val WorkoutAccentDark = Color(0xFFFF7A42)
+    val WorkoutBadgeBgLight = Color(0xFFFFE6D8)
+    val WorkoutBadgeBgDark = Color(0xFF472110)
+    val WorkoutBadgeFgLight = Color(0xFFC2410C)
+    val WorkoutBadgeFgDark = Color(0xFFFFD8C4)
+    val TempoElectricBlue = Color(0xFF2563EB)
+}
+
 private val LightColorScheme = lightColorScheme(
     primary = BrandColors.Orange,
     onPrimary = Color(0xFFFFFFFF),

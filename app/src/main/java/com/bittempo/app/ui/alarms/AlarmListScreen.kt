@@ -61,13 +61,20 @@ import com.bittempo.app.R
 import com.bittempo.app.domain.alarm.AlarmScheduleCalculator
 import com.bittempo.app.domain.alarm.EffectiveSchedule
 import com.bittempo.app.domain.model.PeriodicAlarm
+import com.bittempo.app.domain.model.TaskType
 import com.bittempo.app.domain.model.TimerPreset
 import com.bittempo.app.domain.model.TimerRuntimeState
+import com.bittempo.app.domain.timer.TimerEngineMath
+import com.bittempo.app.domain.workout.WorkoutProgressionEngine
 import com.bittempo.app.system.PermissionHealth
 import com.bittempo.app.ui.components.ActiveTimerBanner
+import com.bittempo.app.ui.components.ModeFilterRow
 import com.bittempo.app.ui.components.OrangeFab
+import com.bittempo.app.ui.components.TaskModeBadge
 import com.bittempo.app.ui.components.TickCard
 import com.bittempo.app.ui.components.TickSwitch
+import com.bittempo.app.ui.theme.ModeColors
+import androidx.compose.ui.graphics.luminance
 import kotlinx.coroutines.delay
 import java.time.Instant
 import java.time.LocalDate
@@ -132,6 +139,13 @@ fun AlarmListScreen(
             .filter { !it.alarm.enabled }
             .sortedBy { it.alarm.createdAt }
         enabledSorted + disabledSorted
+    }
+
+    var selectedFilter by remember { mutableStateOf<TaskType?>(null) }
+    val showFilterRow = alarms.size >= 2 || displayItems.any { it.alarm.effectiveTaskType(it.linkedPreset) == TaskType.WORKOUT }
+    val filteredItems = remember(displayItems, selectedFilter) {
+        if (selectedFilter == null) displayItems
+        else displayItems.filter { it.alarm.effectiveTaskType(it.linkedPreset) == selectedFilter }
     }
 
     val nearestTrigger = remember(displayItems) {
@@ -201,6 +215,14 @@ fun AlarmListScreen(
                 )
             }
 
+            if (alarms.isNotEmpty() && showFilterRow) {
+                ModeFilterRow(
+                    selected = selectedFilter,
+                    onSelect = { selectedFilter = it },
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+                )
+            }
+
             if (alarms.isEmpty()) {
                 Box(
                     modifier = Modifier
@@ -255,13 +277,34 @@ fun AlarmListScreen(
                         }
                     }
                 }
+            } else if (filteredItems.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 36.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            text = "暂无${selectedFilter?.label ?: ""}闹钟",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        TextButton(onClick = { selectedFilter = null }) {
+                            Text("查看全部")
+                        }
+                    }
+                }
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 92.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    items(displayItems, key = { it.alarm.id }) { item ->
+                    items(filteredItems, key = { it.alarm.id }) { item ->
                         AlarmCard(
                             item = item,
                             use24Hour = use24Hour,
@@ -370,6 +413,9 @@ private fun AlarmCard(
     onFixPermission: () -> Unit,
 ) {
     val alarm = item.alarm
+    val effectiveMode = alarm.effectiveTaskType(item.linkedPreset)
+    val isWorkout = effectiveMode == TaskType.WORKOUT
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     var menuExpanded by remember { mutableStateOf(false) }
 
     TickCard(
@@ -387,15 +433,21 @@ private fun AlarmCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text(
-                text = AlarmScheduleCalculator.formatTime(alarm.alarmTime, use24Hour),
-                style = MaterialTheme.typography.headlineLarge.copy(
-                    fontSize = 36.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFeatureSettings = "tnum",
-                ),
-                color = MaterialTheme.colorScheme.onSurface,
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = AlarmScheduleCalculator.formatTime(alarm.alarmTime, use24Hour),
+                    style = MaterialTheme.typography.headlineLarge.copy(
+                        fontSize = 36.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFeatureSettings = "tnum",
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                TaskModeBadge(taskType = effectiveMode)
+            }
             TickSwitch(
                 checked = alarm.enabled,
                 onCheckedChange = onToggle,
@@ -403,9 +455,18 @@ private fun AlarmCard(
         }
 
         Spacer(Modifier.height(4.dp))
+        val intervalText = AlarmScheduleCalculator.formatIntervalLabel(alarm.intervalDays)
+        val subtitleLine = if (isWorkout && item.linkedPreset != null) {
+            "${alarm.name} · ${WorkoutProgressionEngine.formatTargetSummary(item.linkedPreset)} · $intervalText"
+        } else {
+            "${alarm.name} · $intervalText"
+        }
         Text(
-            text = "${alarm.name} · ${AlarmScheduleCalculator.formatIntervalLabel(alarm.intervalDays)}",
-            style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp),
+            text = subtitleLine,
+            style = MaterialTheme.typography.titleMedium.copy(
+                fontSize = 15.sp,
+                fontFeatureSettings = "tnum",
+            ),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -446,13 +507,28 @@ private fun AlarmCard(
         }
 
         item.linkedPreset?.let { preset ->
+            val pillBg = if (preset.isWorkout) {
+                if (isDark) ModeColors.WorkoutBadgeBgDark else ModeColors.WorkoutBadgeBgLight
+            } else {
+                if (isDark) ModeColors.LifeBadgeBgDark else ModeColors.LifeBadgeBgLight
+            }
+            val pillFg = if (preset.isWorkout) {
+                if (isDark) ModeColors.WorkoutBadgeFgDark else ModeColors.WorkoutBadgeFgLight
+            } else {
+                if (isDark) ModeColors.LifeBadgeFgDark else ModeColors.LifeBadgeFgLight
+            }
+            val pillIconTint = if (preset.isWorkout) {
+                if (isDark) ModeColors.WorkoutAccentDark else ModeColors.WorkoutAccentLight
+            } else {
+                if (isDark) ModeColors.LifeAccentDark else ModeColors.LifeAccentLight
+            }
             Spacer(Modifier.height(10.dp))
             Surface(
                 modifier = Modifier
                     .clip(RoundedCornerShape(50))
                     .clickable { onOpenLinkedPreset(preset.id) },
                 shape = RoundedCornerShape(50),
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                color = pillBg,
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
@@ -463,12 +539,19 @@ private fun AlarmCard(
                         imageVector = Icons.Default.Timer,
                         contentDescription = null,
                         modifier = Modifier.size(14.dp),
-                        tint = MaterialTheme.colorScheme.primary,
+                        tint = pillIconTint,
                     )
                     Text(
-                        text = preset.name,
-                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        text = if (preset.isWorkout) {
+                            "${preset.name} · ${WorkoutProgressionEngine.formatTargetSummary(preset)}"
+                        } else {
+                            preset.name
+                        },
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontSize = 13.sp,
+                            fontFeatureSettings = "tnum",
+                        ),
+                        color = pillFg,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )

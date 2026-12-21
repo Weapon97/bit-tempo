@@ -1,5 +1,10 @@
 package com.bittempo.app.domain.timer
 
+import com.bittempo.app.domain.model.ExerciseMode
+import com.bittempo.app.domain.model.TaskType
+import com.bittempo.app.domain.model.TempoConfig
+import com.bittempo.app.domain.model.TempoCueMode
+import com.bittempo.app.domain.model.TempoSubPhase
 import com.bittempo.app.domain.model.TimerCue
 import com.bittempo.app.domain.model.TimerPhase
 import com.bittempo.app.domain.model.TimerRunSnapshot
@@ -193,5 +198,73 @@ class TimerEngineMathTest {
         assertEquals(1, recovered.state.completedSets)
         assertEquals(25_000L, recovered.state.remainingMs)
         assertEquals(TimerCue.WORK_START, recovered.cue)
+    }
+
+    @Test
+    fun repsMode_tempoProgressCuesAndSetRepsAdjustment() {
+        val snap = TimerRunSnapshot(
+            presetId = 9,
+            presetName = "离心引体",
+            sourceAlarmId = 42,
+            prepareSec = 0,
+            workSec = 30,
+            restSec = 60,
+            sets = 2,
+            soundEnabled = true,
+            vibrationEnabled = true,
+            countdownEnabled = true,
+            keepScreenOn = true,
+            taskType = TaskType.WORKOUT,
+            exerciseMode = ExerciseMode.REPS,
+            targetReps = 3,
+            tempoConfig = TempoConfig(repPrepSec = 2, repActionSec = 4),
+            tempoCueMode = TempoCueMode.BEEP,
+            progressionStep = 1,
+        )
+        // 3 reps * (2s prep + 4s action) = 18s per set -> 18*2 + 60 = 96s total
+        assertEquals(18, snap.effectiveWorkSec)
+        assertEquals(36L, snap.totalWorkSec)
+        assertEquals(96L, snap.totalDurationSec)
+
+        var step = TimerEngineMath.start(snap, nowElapsedMs = 0L, nowWallMs = 0L)
+        assertEquals(TimerPhase.WORK, step.state.phase)
+        assertEquals(TimerCue.WORK_START, step.cue)
+
+        // Sub-second tick at 500ms stays in beat 0 (rep 1 PREP) with no duplicate cue
+        step = TimerEngineMath.tick(step.state, 500L)
+        assertNull(step.cue)
+        val p0 = TimerEngineMath.computeTempoRepProgress(snap, step.state.phaseDurationMs, step.state.remainingMs)!!
+        assertEquals(1, p0.currentRep)
+        assertEquals(TempoSubPhase.PREP, p0.subPhase)
+        assertEquals(2, p0.subPhaseRemainingSec)
+
+        // t = 2000ms -> rep 1 ACTION starts
+        step = TimerEngineMath.tick(step.state, 2_000L)
+        assertEquals(TimerCue.TEMPO_REP_ACTION, step.cue)
+        val pAction = TimerEngineMath.computeTempoRepProgress(snap, step.state.phaseDurationMs, step.state.remainingMs)!!
+        assertEquals(1, pAction.currentRep)
+        assertEquals(TempoSubPhase.ACTION, pAction.subPhase)
+        assertEquals(4, pAction.subPhaseRemainingSec)
+
+        // t = 3000ms -> ACTION second tick
+        step = TimerEngineMath.tick(step.state, 3_000L)
+        assertEquals(TimerCue.TEMPO_SEC_TICK, step.cue)
+
+        // t = 6000ms -> rep 2 PREP starts
+        step = TimerEngineMath.tick(step.state, 6_000L)
+        assertEquals(TimerCue.TEMPO_REP_PREP, step.cue)
+        val pRep2 = TimerEngineMath.computeTempoRepProgress(snap, step.state.phaseDurationMs, step.state.remainingMs)!!
+        assertEquals(2, pRep2.currentRep)
+        assertEquals(TempoSubPhase.PREP, pRep2.subPhase)
+
+        // t = 18000ms -> enters REST with set 1 recorded at default 3 reps
+        step = TimerEngineMath.tick(step.state, 18_000L)
+        assertEquals(TimerPhase.REST, step.state.phase)
+        assertEquals(1, step.state.completedSets)
+        assertEquals(3, step.state.completedRepsBySet[1])
+
+        // Adjust set 1 reps down to 2
+        val adjusted = TimerEngineMath.updateCompletedReps(step.state, 1, 2)
+        assertEquals(2, adjusted.completedRepsBySet[1])
     }
 }

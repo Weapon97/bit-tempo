@@ -32,12 +32,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Alarm
+import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.outlined.Alarm
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -68,8 +71,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bittempo.app.domain.model.BottomTab
+import com.bittempo.app.domain.model.TaskType
 import com.bittempo.app.domain.model.TimerPreset
 import com.bittempo.app.ui.theme.BrandColors
+import com.bittempo.app.ui.theme.ModeColors
 import com.bittempo.app.ui.theme.PhaseColors
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
@@ -334,14 +339,21 @@ fun IntervalRhythmBar(
     preset: TimerPreset,
     modifier: Modifier = Modifier,
 ) {
-    val segments = remember(preset.prepareSec, preset.workSec, preset.restSec, preset.sets) {
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val workColor = if (preset.isWorkout) {
+        if (isDark) ModeColors.WorkoutAccentDark else ModeColors.WorkoutAccentLight
+    } else {
+        if (isDark) ModeColors.LifeAccentDark else ModeColors.LifeAccentLight
+    }
+    val effectiveWork = preset.effectiveWorkSec
+    val segments = remember(preset.prepareSec, effectiveWork, preset.restSec, preset.sets, workColor) {
         val list = mutableListOf<Pair<Float, Color>>()
         if (preset.prepareSec > 0) {
             list.add(preset.prepareSec.toFloat().coerceAtLeast(3f) to PhaseColors.PrepareBg)
         }
         val visualSets = preset.sets.coerceAtMost(6)
         for (i in 1..visualSets) {
-            list.add(preset.workSec.toFloat().coerceAtLeast(4f) to PhaseColors.WorkBg)
+            list.add(effectiveWork.toFloat().coerceAtLeast(4f) to workColor)
             if (i < visualSets && preset.restSec > 0) {
                 list.add(preset.restSec.toFloat().coerceAtLeast(4f) to PhaseColors.RestBg)
             }
@@ -364,6 +376,86 @@ fun IntervalRhythmBar(
                     .height(6.dp)
                     .clip(CircleShape)
                     .background(color.copy(alpha = 0.85f)),
+            )
+        }
+    }
+}
+
+@Composable
+fun ModeFilterRow(
+    selected: TaskType?,
+    onSelect: (TaskType?) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        SoftPill(
+            label = "全部",
+            selected = selected == null,
+            onClick = { onSelect(null) },
+        )
+        SoftPill(
+            label = "生活",
+            selected = selected == TaskType.LIFE,
+            onClick = { onSelect(TaskType.LIFE) },
+        )
+        SoftPill(
+            label = "运动",
+            selected = selected == TaskType.WORKOUT,
+            onClick = { onSelect(TaskType.WORKOUT) },
+        )
+    }
+}
+
+@Composable
+fun TaskModeBadge(
+    taskType: TaskType,
+    extraLabel: String? = null,
+    modifier: Modifier = Modifier,
+) {
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val bgColor = when (taskType) {
+        TaskType.LIFE -> if (isDark) ModeColors.LifeBadgeBgDark else ModeColors.LifeBadgeBgLight
+        TaskType.WORKOUT -> if (isDark) ModeColors.WorkoutBadgeBgDark else ModeColors.WorkoutBadgeBgLight
+    }
+    val fgColor = when (taskType) {
+        TaskType.LIFE -> if (isDark) ModeColors.LifeBadgeFgDark else ModeColors.LifeBadgeFgLight
+        TaskType.WORKOUT -> if (isDark) ModeColors.WorkoutBadgeFgDark else ModeColors.WorkoutBadgeFgLight
+    }
+    val icon = when (taskType) {
+        TaskType.LIFE -> Icons.Default.Schedule
+        TaskType.WORKOUT -> Icons.Default.FitnessCenter
+    }
+    val text = if (extraLabel.isNullOrBlank()) taskType.label else "${taskType.label} · $extraLabel"
+
+    Surface(
+        modifier = modifier,
+        shape = CircleShape,
+        color = bgColor,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = fgColor,
+                modifier = Modifier.size(12.dp),
+            )
+            Text(
+                text = text,
+                color = fgColor,
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    fontFeatureSettings = "tnum",
+                ),
+                maxLines = 1,
             )
         }
     }

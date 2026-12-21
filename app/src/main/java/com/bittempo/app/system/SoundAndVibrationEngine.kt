@@ -9,9 +9,12 @@ import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import android.speech.tts.TextToSpeech
 import android.util.Log
 import com.bittempo.app.domain.model.AudioFocusMode
+import com.bittempo.app.domain.model.TempoCueMode
 import com.bittempo.app.domain.model.TimerCue
+import com.bittempo.app.domain.model.TimerRunSnapshot
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -22,6 +25,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.PI
 import kotlin.math.abs
@@ -54,6 +58,9 @@ class SoundAndVibrationEngine(private val context: Context) {
     private val cueDurationMs = ConcurrentHashMap<TimerCue, Long>()
     private var focusReleaseJob: Job? = null
     private var activeFocusRequest: AudioFocusRequest? = null
+    private var tts: TextToSpeech? = null
+    @Volatile
+    private var ttsReady: Boolean = false
 
     init {
         soundPool.setOnLoadCompleteListener { _, sampleId, status ->
@@ -64,13 +71,36 @@ class SoundAndVibrationEngine(private val context: Context) {
             }
         }
         scope.launch { preloadAllCues() }
+        initTtsSafely()
+    }
+
+    private fun initTtsSafely() {
+        runCatching {
+            tts = TextToSpeech(context.applicationContext) { status ->
+                if (status == TextToSpeech.SUCCESS) {
+                    val engine = tts ?: return@TextToSpeech
+                    val zhCn = engine.setLanguage(Locale.SIMPLIFIED_CHINESE)
+                    if (zhCn == TextToSpeech.LANG_MISSING_DATA || zhCn == TextToSpeech.LANG_NOT_SUPPORTED) {
+                        engine.setLanguage(Locale.CHINESE)
+                    }
+                    engine.setSpeechRate(1.12f)
+                    engine.setAudioAttributes(audioAttributes)
+                    ttsReady = true
+                } else {
+                    Log.w(TAG, "TTS init failed with status=$status")
+                }
+            }
+        }.onFailure { err ->
+            Log.w(TAG, "TTS unavailable on this device", err)
+        }
     }
 
     private fun preloadAllCues() {
         File(context.cacheDir, "cues_v2").deleteRecursively()
         File(context.cacheDir, "cues_v3").deleteRecursively()
         File(context.cacheDir, "cues_v4_gym").deleteRecursively()
-        val dir = File(context.cacheDir, "cues_v5_classic").apply { mkdirs() }
+        File(context.cacheDir, "cues_v5_classic").deleteRecursively()
+        val dir = File(context.cacheDir, "cues_v6_tempo").apply { mkdirs() }
 
         val pcmMap: Map<TimerCue, ShortArray> = mapOf(
             // Soft clean classic ready pip (C5)
@@ -85,6 +115,10 @@ class SoundAndVibrationEngine(private val context: Context) {
             TimerCue.FINISHED to buildTripleBoxingBell(),
             // Subtle clean UI tap for pause / resume
             TimerCue.PAUSE_RESUME to buildClassicBeep(freqHz = 523.25, durationMs = 55, targetPeak = 0.42f),
+            // Tempo rep cues: soft prep pip (A4), bright action start (A5), crisp second tick (E5)
+            TimerCue.TEMPO_REP_PREP to buildClassicBeep(freqHz = 440.0, durationMs = 75, targetPeak = 0.62f),
+            TimerCue.TEMPO_REP_ACTION to buildClassicBeep(freqHz = 880.0, durationMs = 90, targetPeak = 0.80f),
+            TimerCue.TEMPO_SEC_TICK to buildClassicBeep(freqHz = 660.0, durationMs = 45, targetPeak = 0.48f),
         )
 
         pcmMap.forEach { (cue, pcm) ->
@@ -98,6 +132,74 @@ class SoundAndVibrationEngine(private val context: Context) {
             }.onFailure { err ->
                 Log.e(TAG, "Failed to prepare cue $cue", err)
             }
+        }
+    }
+
+    fun playTempoOrTimerCue(
+        cue: TimerCue,
+        speechText: String?,
+        snapshot: TimerRunSnapshot,
+        focusMode: AudioFocusMode,
+        suppressBecauseAlarmRinging: Boolean,
+    ) {
+        if (suppressBecauseAlarmRinging) return
+        if (focusMode == AudioFocusMode.SILENT) return
+
+        val isTempoCue = cue == TimerCue.TEMPO_REP_PREP ||
+            cue == TimerCue.TEMPO_REP_ACTION ||
+            cue == TimerCue.TEMPO_SEC_TICK
+
+        val shouldSound = snapshot.soundEnabled && focusMode != AudioFocusMode.VIBRATE_ONLY
+        val shouldVibrate = snapshot.vibrationEnabled && cue != TimerCue.PAUSE_RESUME && cue != TimerCue.TEMPO_SEC_TICK
+
+        if (isTempoCue) {
+            if (snapshot.tempoCueMode == TempoCueMode.SILENT) return
+            if (shouldVibrate) {
+                vibrateForCue(cue)
+            }
+            if (shouldSound) {
+                if (snapshot.tempoCueMode == TempoCueMode.VOICE && ttsReady && !speechText.isNullOrBlank()) {
+                    speakTempo(speechText, requestDuckFocus = (focusMode == AudioFocusMode.DUCK))
+                } else {
+                    scope.launch {
+                        playSoundPoolCue(cue, requestDuckFocus = (focusMode == AudioFocusMode.DUCK))
+                    }
+                }
+            }
+            return
+        }
+
+        playTimerCue(
+            cue = cue,
+            soundEnabled = snapshot.soundEnabled,
+            vibrationEnabled = snapshot.vibrationEnabled,
+            focusMode = focusMode,
+            suppressBecauseAlarmRinging = false,
+        )
+        if (cue == TimerCue.WORK_START &&
+            snapshot.isRepsMode &&
+            snapshot.tempoCueMode == TempoCueMode.VOICE &&
+            shouldSound &&
+            ttsReady &&
+            !speechText.isNullOrBlank()
+        ) {
+            scope.launch {
+                delay(320L)
+                speakTempo(speechText, requestDuckFocus = (focusMode == AudioFocusMode.DUCK))
+            }
+        }
+    }
+
+    private fun speakTempo(text: String, requestDuckFocus: Boolean) {
+        val engine = tts ?: return
+        if (!ttsReady) return
+        if (requestDuckFocus) {
+            requestTransientDuckFocus(900L)
+        }
+        runCatching {
+            engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "tempo_${System.nanoTime()}")
+        }.onFailure { err ->
+            Log.w(TAG, "TTS speak failed for text=$text", err)
         }
     }
 
@@ -181,7 +283,9 @@ class SoundAndVibrationEngine(private val context: Context) {
             TimerCue.WORK_START -> VibrationEffect.createOneShot(340, VibrationEffect.DEFAULT_AMPLITUDE)
             TimerCue.REST_START -> VibrationEffect.createWaveform(longArrayOf(0, 110, 80, 110), -1)
             TimerCue.FINISHED -> VibrationEffect.createWaveform(longArrayOf(0, 130, 75, 130, 75, 250), -1)
-            TimerCue.PAUSE_RESUME -> return
+            TimerCue.TEMPO_REP_PREP -> VibrationEffect.createOneShot(30, 110)
+            TimerCue.TEMPO_REP_ACTION -> VibrationEffect.createOneShot(55, 190)
+            TimerCue.TEMPO_SEC_TICK, TimerCue.PAUSE_RESUME -> return
         }
         runCatching { vibrator.vibrate(effect) }
     }

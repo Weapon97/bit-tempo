@@ -146,6 +146,27 @@ object AlarmScheduleCalculator {
     ).toLocalDate()
 
     /**
+     * Postpones the next planned occurrence by [postponeDays] (default 1 day for fatigue recovery),
+     * returning the new cycle startDate so subsequent intervals stay evenly spaced from the recovery day.
+     */
+    fun computePostponedStartDate(
+        alarm: PeriodicAlarm,
+        postponeDays: Int = 1,
+        now: Instant,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): LocalDate {
+        val nextNormalDate = computeNextOccurrence(
+            startDate = alarm.startDate,
+            alarmTime = alarm.alarmTime,
+            intervalDays = alarm.intervalDays,
+            now = now,
+            zone = zone,
+            skipDate = null,
+        ).toLocalDate()
+        return nextNormalDate.plusDays(postponeDays.coerceAtLeast(1).toLong())
+    }
+
+    /**
      * Computes the next N planned occurrences starting from [now] (for preview).
      */
     fun computeUpcomingOccurrences(

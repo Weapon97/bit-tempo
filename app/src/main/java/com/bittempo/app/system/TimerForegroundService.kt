@@ -146,10 +146,17 @@ class TimerForegroundService : Service() {
         val displaySec = TimerEngineMath.displaySeconds(state.remainingMs).toLong()
         val timeText = TimerEngineMath.formatClock(displaySec)
         val setText = snap?.let { "第 ${state.currentSet}/${it.sets} 组" } ?: ""
+        val repText = if (snap != null && snap.isRepsMode && state.phase == TimerPhase.WORK) {
+            TimerEngineMath.computeTempoRepProgress(snap, state.phaseDurationMs, state.remainingMs)?.let { rep ->
+                "第 ${rep.currentRep}/${rep.totalReps} 次"
+            }.orEmpty()
+        } else {
+            ""
+        }
         val nextText = TimerEngineMath.nextPhaseLabel(state)
 
         val title = "${snap?.presetName ?: "间歇计时"} · $phaseName $timeText"
-        val content = listOf(setText, nextText).filter { it.isNotBlank() }.joinToString(" · ")
+        val content = listOf(setText, repText, nextText).filter { it.isNotBlank() }.joinToString(" · ")
 
         val builder = NotificationCompat.Builder(this, NotificationChannels.TIMER_RUNNING)
             .setSmallIcon(R.drawable.ic_stat_bittempo)

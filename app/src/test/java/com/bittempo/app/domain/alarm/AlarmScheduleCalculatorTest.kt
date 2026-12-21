@@ -224,4 +224,35 @@ class AlarmScheduleCalculatorTest {
         assertFalse(dedup.isSnooze)
         assertEquals(LocalDate.of(2026, 12, 22), dedup.triggerDateTime.toLocalDate())
     }
+
+    @Test
+    fun postponeByOneDay_shiftsNextOccurrenceAndPreservesIntervalSpacing() {
+        val everyOtherDay = PeriodicAlarm(
+            id = 10,
+            alarmTime = LocalTime.of(18, 30),
+            startDate = LocalDate.of(2026, 12, 20),
+            intervalDays = 2,
+        )
+        // Next normal from Dec 20 19:00 is Dec 22 -> postpone 1 day -> Dec 23, then Dec 25
+        val newStart = AlarmScheduleCalculator.computePostponedStartDate(
+            alarm = everyOtherDay,
+            postponeDays = 1,
+            now = instantOf(2026, 12, 20, 19, 0),
+            zone = zone,
+        )
+        assertEquals(LocalDate.of(2026, 12, 23), newStart)
+
+        val upcoming = AlarmScheduleCalculator.computeUpcomingOccurrences(
+            startDate = newStart,
+            alarmTime = everyOtherDay.alarmTime,
+            intervalDays = everyOtherDay.intervalDays,
+            now = instantOf(2026, 12, 20, 19, 0),
+            count = 2,
+            zone = zone,
+        )
+        assertEquals(
+            listOf(LocalDate.of(2026, 12, 23), LocalDate.of(2026, 12, 25)),
+            upcoming.map { it.toLocalDate() },
+        )
+    }
 }

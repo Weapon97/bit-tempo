@@ -5,6 +5,7 @@ import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.bittempo.app.domain.model.PeriodicAlarm
+import com.bittempo.app.domain.model.TaskType
 import java.time.LocalDate
 import java.time.LocalTime
 
@@ -39,6 +40,7 @@ data class PeriodicAlarmEntity(
     val nextTriggerAt: Long?,
     val createdAt: Long,
     val updatedAt: Long,
+    val taskType: String = "LIFE",
 ) {
     fun toDomain(): PeriodicAlarm = PeriodicAlarm(
         id = id,
@@ -58,6 +60,7 @@ data class PeriodicAlarmEntity(
         nextTriggerAt = nextTriggerAt,
         createdAt = createdAt,
         updatedAt = updatedAt,
+        taskType = TaskType.fromName(taskType),
     )
 
     companion object {
@@ -80,6 +83,7 @@ data class PeriodicAlarmEntity(
             nextTriggerAt = alarm.nextTriggerAt,
             createdAt = alarm.createdAt,
             updatedAt = alarm.updatedAt,
+            taskType = alarm.taskType.name,
         )
     }
 }

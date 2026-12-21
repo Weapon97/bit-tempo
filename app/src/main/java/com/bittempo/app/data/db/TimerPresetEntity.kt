@@ -2,6 +2,10 @@ package com.bittempo.app.data.db
 
 import androidx.room.Entity
 import androidx.room.PrimaryKey
+import com.bittempo.app.domain.model.ExerciseMode
+import com.bittempo.app.domain.model.TaskType
+import com.bittempo.app.domain.model.TempoConfig
+import com.bittempo.app.domain.model.TempoCueMode
 import com.bittempo.app.domain.model.TimerPreset
 
 @Entity(tableName = "timer_presets")
@@ -19,6 +23,14 @@ data class TimerPresetEntity(
     val createdAt: Long,
     val updatedAt: Long,
     val lastUsedAt: Long?,
+    val taskType: String = "LIFE",
+    val exerciseMode: String = "TIME",
+    val targetReps: Int = 5,
+    val repPrepSec: Int = 2,
+    val repActionSec: Int = 4,
+    val tempoCueMode: String = "BEEP",
+    val progressionStep: Int = 5,
+    val maxTargetValue: Int? = null,
 ) {
     fun toDomain(): TimerPreset = TimerPreset(
         id = id,
@@ -34,6 +46,16 @@ data class TimerPresetEntity(
         createdAt = createdAt,
         updatedAt = updatedAt,
         lastUsedAt = lastUsedAt,
+        taskType = TaskType.fromName(taskType),
+        exerciseMode = ExerciseMode.fromName(exerciseMode),
+        targetReps = targetReps.coerceIn(1, 200),
+        tempoConfig = TempoConfig(
+            repPrepSec = repPrepSec.coerceIn(0, 30),
+            repActionSec = repActionSec.coerceIn(1, 60),
+        ),
+        tempoCueMode = TempoCueMode.fromName(tempoCueMode),
+        progressionStep = progressionStep.coerceIn(1, 300),
+        maxTargetValue = maxTargetValue?.takeIf { it >= 1 },
     )
 
     companion object {
@@ -51,6 +73,14 @@ data class TimerPresetEntity(
             createdAt = preset.createdAt,
             updatedAt = preset.updatedAt,
             lastUsedAt = preset.lastUsedAt,
+            taskType = preset.taskType.name,
+            exerciseMode = preset.exerciseMode.name,
+            targetReps = preset.targetReps.coerceIn(1, 200),
+            repPrepSec = preset.tempoConfig.repPrepSec.coerceIn(0, 30),
+            repActionSec = preset.tempoConfig.repActionSec.coerceIn(1, 60),
+            tempoCueMode = preset.tempoCueMode.name,
+            progressionStep = preset.progressionStep.coerceIn(1, 300),
+            maxTargetValue = preset.maxTargetValue?.takeIf { it >= 1 },
         )
     }
 }

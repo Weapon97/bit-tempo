@@ -36,6 +36,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import com.bittempo.app.data.prefs.AppSettings
 import com.bittempo.app.domain.alarm.AlarmScheduleCalculator
 import com.bittempo.app.domain.model.BottomTab
+import com.bittempo.app.domain.model.TaskType
 import com.bittempo.app.domain.model.TimerPreset
 import com.bittempo.app.system.PermissionStatusChecker
 import com.bittempo.app.ui.alarms.AlarmDraft
@@ -54,7 +55,11 @@ import kotlinx.coroutines.launch
 private sealed interface Screen {
     data object MainTabs : Screen
     data object AlarmEditor : Screen
-    data class TimerEditor(val presetId: Long?, val fromPicker: Boolean) : Screen
+    data class TimerEditor(
+        val presetId: Long?,
+        val fromPicker: Boolean,
+        val initialTaskType: TaskType = TaskType.LIFE,
+    ) : Screen
     data object TimerExecution : Screen
 }
 
@@ -116,6 +121,7 @@ private fun BitTempoRoot(
     var pendingConflictPreset by remember { mutableStateOf<TimerPreset?>(null) }
     var permissionHealth by remember { mutableStateOf(PermissionStatusChecker.check(context)) }
     val alarmSnackbarHostState = remember { SnackbarHostState() }
+    val timerSnackbarHostState = remember { SnackbarHostState() }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
@@ -282,6 +288,7 @@ private fun BitTempoRoot(
                                 alarms = alarms,
                                 use24Hour = settings.use24Hour,
                                 runtimeTimerState = runtimeTimerState,
+                                snackbarHostState = timerSnackbarHostState,
                                 onCreatePreset = {
                                     pushScreen(Screen.TimerEditor(presetId = null, fromPicker = false))
                                 },
@@ -334,7 +341,13 @@ private fun BitTempoRoot(
                     defaultSnoozeMinutes = settings.defaultSnoozeMinutes,
                     onDraftChange = { alarmDraft = it },
                     onCreateNewPresetFromSheet = {
-                        pushScreen(Screen.TimerEditor(presetId = null, fromPicker = true))
+                        pushScreen(
+                            Screen.TimerEditor(
+                                presetId = null,
+                                fromPicker = true,
+                                initialTaskType = alarmDraft.taskType,
+                            )
+                        )
                     },
                     onCancel = { popScreen() },
                     onSave = { domainAlarm ->
@@ -365,6 +378,7 @@ private fun BitTempoRoot(
                     existingPreset = existing,
                     settings = settings,
                     pickerCreateMode = currentScreen.fromPicker,
+                    initialTaskType = currentScreen.initialTaskType,
                     onCancel = { popScreen() },
                     onSave = { preset, startImmediately ->
                         scope.launch {
@@ -372,7 +386,10 @@ private fun BitTempoRoot(
                             val savedPreset = preset.copy(id = savedId)
                             if (currentScreen.fromPicker) {
                                 // PRD 5.1: auto-select new preset and return to TimerPicker, preserving alarm draft
-                                alarmDraft = alarmDraft.copy(timerPresetId = savedId)
+                                alarmDraft = alarmDraft.copy(
+                                    timerPresetId = savedId,
+                                    taskType = savedPreset.taskType,
+                                )
                                 popScreen()
                             } else if (startImmediately) {
                                 popScreen()
@@ -386,9 +403,22 @@ private fun BitTempoRoot(
             }
 
             Screen.TimerExecution -> {
+                val snap = runtimeTimerState.snapshot
+                val currentPreset = snap?.presetId?.let { presetsById[it] }
+                val linkedEnabledAlarms = remember(alarms, snap?.sourceAlarmId, snap?.presetId) {
+                    if (snap == null) {
+                        emptyList()
+                    } else if (snap.sourceAlarmId != null) {
+                        alarms.filter { it.id == snap.sourceAlarmId && it.enabled }
+                    } else {
+                        alarms.filter { it.timerPresetId == snap.presetId && it.enabled }
+                    }
+                }
                 TimerExecutionScreen(
                     runtimeState = runtimeTimerState,
                     audioFocusMode = settings.audioFocusMode,
+                    currentPreset = currentPreset,
+                    linkedEnabledAlarms = linkedEnabledAlarms,
                     onTickSync = { app.timerController.tickNow() },
                     onPause = { app.timerController.pause() },
                     onResume = { app.timerController.resume() },
@@ -404,6 +434,18 @@ private fun BitTempoRoot(
                     onNavigateBackToList = {
                         selectedTab = BottomTab.TIMERS
                         backStack = listOf(Screen.MainTabs)
+                    },
+                    onAdjustSetReps = { setNumber, delta ->
+                        app.timerController.adjustSetReps(setNumber, delta)
+                    },
+                    onApplyWorkoutFeedback = { updatedPreset, postponeAlarmIds, message ->
+                        scope.launch {
+                            app.repository.applyWorkoutProgression(updatedPreset, postponeAlarmIds)
+                            app.timerController.stopAndClear()
+                            selectedTab = BottomTab.TIMERS
+                            backStack = listOf(Screen.MainTabs)
+                            timerSnackbarHostState.showSnackbar(message)
+                        }
                     },
                 )
             }

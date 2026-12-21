@@ -73,10 +73,13 @@ import androidx.compose.ui.unit.dp
 import com.bittempo.app.data.prefs.AppSettings
 import com.bittempo.app.domain.alarm.AlarmScheduleCalculator
 import com.bittempo.app.domain.model.PeriodicAlarm
+import com.bittempo.app.domain.model.TaskType
 import com.bittempo.app.domain.model.TimerPreset
 import com.bittempo.app.domain.timer.TimerEngineMath
+import com.bittempo.app.domain.workout.WorkoutProgressionEngine
 import com.bittempo.app.ui.components.InlineTimeWheelPicker
 import com.bittempo.app.ui.components.SoftPill
+import com.bittempo.app.ui.components.TaskModeBadge
 import com.bittempo.app.ui.components.TickCard
 import com.bittempo.app.ui.components.TickSwitch
 import java.time.Instant
@@ -101,6 +104,7 @@ data class AlarmDraft(
     val skippedDate: LocalDate? = null,
     val snoozeUntil: Long? = null,
     val createdAt: Long = System.currentTimeMillis(),
+    val taskType: TaskType = TaskType.LIFE,
 ) {
     val intervalDaysInt: Int?
         get() = intervalDaysText.toIntOrNull()?.takeIf { it >= 1 }
@@ -122,6 +126,7 @@ data class AlarmDraft(
         timerPresetId = timerPresetId,
         createdAt = createdAt,
         updatedAt = System.currentTimeMillis(),
+        taskType = taskType,
     )
 
     companion object {
@@ -135,6 +140,7 @@ data class AlarmDraft(
             ringtoneUri = settings.defaultRingtoneUri,
             snoozeMinutes = settings.defaultSnoozeMinutes,
             timerPresetId = null,
+            taskType = TaskType.LIFE,
         )
 
         fun fromDomain(alarm: PeriodicAlarm): AlarmDraft = AlarmDraft(
@@ -153,6 +159,7 @@ data class AlarmDraft(
             skippedDate = alarm.skippedDate,
             snoozeUntil = alarm.snoozeUntil,
             createdAt = alarm.createdAt,
+            taskType = alarm.taskType,
         )
     }
 }
@@ -361,7 +368,7 @@ fun AlarmEditorScreen(
                 }
             }
 
-            // 3. Name + Linked Timer in one serene borderless card
+            // 3. Name + Task Type + Linked Timer in one serene borderless card
             TickCard {
                 OutlinedTextField(
                     value = draft.name,
@@ -378,6 +385,32 @@ fun AlarmEditorScreen(
                         .fillMaxWidth()
                         .padding(horizontal = 6.dp, vertical = 2.dp),
                 )
+                HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = 18.dp),
+                    thickness = 0.5.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant,
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text("任务类型", style = MaterialTheme.typography.bodyLarge)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SoftPill(
+                            label = "生活",
+                            selected = draft.taskType == TaskType.LIFE,
+                            onClick = { onDraftChange(draft.copy(taskType = TaskType.LIFE)) },
+                        )
+                        SoftPill(
+                            label = "运动",
+                            selected = draft.taskType == TaskType.WORKOUT,
+                            onClick = { onDraftChange(draft.copy(taskType = TaskType.WORKOUT)) },
+                        )
+                    }
+                }
                 HorizontalDivider(
                     modifier = Modifier.padding(horizontal = 18.dp),
                     thickness = 0.5.dp,
@@ -604,13 +637,28 @@ fun AlarmEditorScreen(
                         )
                     }
                     items(presets, key = { it.id }) { preset ->
+                        val rowSubtitle = if (preset.isWorkout) {
+                            buildList {
+                                add(WorkoutProgressionEngine.formatTargetSummary(preset))
+                                if (preset.isRepsMode) add("节拍 ${preset.tempoConfig.formatCompact()}")
+                                if (preset.restSec > 0) add("休 ${TimerEngineMath.formatCompactDuration(preset.restSec)}")
+                            }.joinToString(" · ")
+                        } else {
+                            "动作 ${TimerEngineMath.formatDurationChinese(preset.workSec.toLong())} · 休息 ${TimerEngineMath.formatDurationChinese(preset.restSec.toLong())} · ${preset.sets} 组"
+                        }
                         SheetPresetRow(
                             title = preset.name,
-                            subtitle = "动作 ${TimerEngineMath.formatDurationChinese(preset.workSec.toLong())} · 休息 ${TimerEngineMath.formatDurationChinese(preset.restSec.toLong())} · ${preset.sets} 组",
+                            subtitle = rowSubtitle,
+                            taskType = preset.taskType,
                             duration = TimerEngineMath.formatClock(preset.totalDurationSec),
                             selected = draft.timerPresetId == preset.id,
                             onClick = {
-                                onDraftChange(draft.copy(timerPresetId = preset.id))
+                                onDraftChange(
+                                    draft.copy(
+                                        timerPresetId = preset.id,
+                                        taskType = preset.taskType,
+                                    )
+                                )
                                 showTimerSheet = false
                             },
                         )
@@ -733,6 +781,7 @@ private fun SheetPresetRow(
     duration: String?,
     selected: Boolean,
     onClick: () -> Unit,
+    taskType: TaskType? = null,
 ) {
     Surface(
         modifier = Modifier
@@ -750,8 +799,22 @@ private fun SheetPresetRow(
         ) {
             RadioButton(selected = selected, onClick = onClick)
             Spacer(Modifier.width(6.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleMedium)
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (taskType != null) {
+                        TaskModeBadge(taskType = taskType)
+                    }
+                }
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodyMedium,

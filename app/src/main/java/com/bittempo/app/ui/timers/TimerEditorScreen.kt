@@ -55,6 +55,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bittempo.app.data.prefs.AppSettings
+import com.bittempo.app.domain.model.ExerciseMode
+import com.bittempo.app.domain.model.TaskType
+import com.bittempo.app.domain.model.TempoConfig
+import com.bittempo.app.domain.model.TempoCueMode
 import com.bittempo.app.domain.model.TimerPreset
 import com.bittempo.app.domain.timer.TimerEngineMath
 import com.bittempo.app.ui.components.HmsInputDialog
@@ -64,11 +68,13 @@ import com.bittempo.app.ui.components.SoftPill
 import com.bittempo.app.ui.components.TickCard
 import com.bittempo.app.ui.components.TickSwitch
 import com.bittempo.app.ui.theme.BrandColors
+import com.bittempo.app.ui.theme.ModeColors
 import com.bittempo.app.ui.theme.PhaseColors
 
 private enum class TimerParamSheet {
     PREPARE,
     WORK,
+    REPS,
     REST,
     SETS,
 }
@@ -79,14 +85,42 @@ fun TimerEditorScreen(
     existingPreset: TimerPreset?,
     settings: AppSettings,
     pickerCreateMode: Boolean,
+    initialTaskType: TaskType = TaskType.LIFE,
     onCancel: () -> Unit,
     onSave: (TimerPreset, Boolean) -> Unit,
 ) {
     var name by remember(existingPreset?.id) { mutableStateOf(existingPreset?.name ?: "") }
+    var taskType by remember(existingPreset?.id) {
+        mutableStateOf(existingPreset?.taskType ?: initialTaskType)
+    }
+    var exerciseMode by remember(existingPreset?.id) {
+        mutableStateOf(existingPreset?.exerciseMode ?: ExerciseMode.TIME)
+    }
     var prepareSec by remember(existingPreset?.id) {
         mutableIntStateOf(existingPreset?.prepareSec ?: settings.defaultPrepareSec)
     }
     var workSec by remember(existingPreset?.id) { mutableIntStateOf(existingPreset?.workSec ?: 30) }
+    var targetReps by remember(existingPreset?.id) { mutableIntStateOf(existingPreset?.targetReps ?: 5) }
+    var repPrepSec by remember(existingPreset?.id) {
+        mutableIntStateOf(existingPreset?.tempoConfig?.repPrepSec ?: 2)
+    }
+    var repActionSec by remember(existingPreset?.id) {
+        mutableIntStateOf(existingPreset?.tempoConfig?.repActionSec ?: 4)
+    }
+    var tempoCueMode by remember(existingPreset?.id) {
+        mutableStateOf(existingPreset?.tempoCueMode ?: TempoCueMode.BEEP)
+    }
+    var progressionStep by remember(existingPreset?.id) {
+        mutableIntStateOf(
+            existingPreset?.progressionStep
+                ?: if (exerciseMode == ExerciseMode.REPS) 1 else 5
+        )
+    }
+    var maxTargetValue by remember(existingPreset?.id) {
+        mutableStateOf(existingPreset?.maxTargetValue)
+    }
+    var stepCustomized by remember(existingPreset?.id) { mutableStateOf(existingPreset != null) }
+
     var restSec by remember(existingPreset?.id) { mutableIntStateOf(existingPreset?.restSec ?: 60) }
     var sets by remember(existingPreset?.id) { mutableIntStateOf(existingPreset?.sets ?: 5) }
     var soundEnabled by remember(existingPreset?.id) {
@@ -105,6 +139,10 @@ fun TimerEditorScreen(
     var activeSheet by remember { mutableStateOf<TimerParamSheet?>(null) }
     var showAdvancedOptions by remember { mutableStateOf(false) }
 
+    val isWorkout = taskType == TaskType.WORKOUT
+    val isRepsMode = isWorkout && exerciseMode == ExerciseMode.REPS
+    val tempoConfig = TempoConfig(repPrepSec = repPrepSec, repActionSec = repActionSec)
+
     fun buildPreset(): TimerPreset {
         val trimmedName = name.trim().ifEmpty { "未命名计时器" }.take(30)
         return TimerPreset(
@@ -121,15 +159,31 @@ fun TimerEditorScreen(
             createdAt = existingPreset?.createdAt ?: System.currentTimeMillis(),
             updatedAt = System.currentTimeMillis(),
             lastUsedAt = existingPreset?.lastUsedAt,
+            taskType = taskType,
+            exerciseMode = exerciseMode,
+            targetReps = targetReps.coerceIn(1, 200),
+            tempoConfig = tempoConfig,
+            tempoCueMode = tempoCueMode,
+            progressionStep = progressionStep.coerceIn(1, 300),
+            maxTargetValue = maxTargetValue?.takeIf { it >= 1 },
         )
     }
 
-    val previewPreset = remember(prepareSec, workSec, restSec, sets) {
-        TimerPreset(prepareSec = prepareSec, workSec = workSec, restSec = restSec, sets = sets)
+    val previewPreset = remember(prepareSec, workSec, restSec, sets, taskType, exerciseMode, targetReps, repPrepSec, repActionSec) {
+        TimerPreset(
+            prepareSec = prepareSec,
+            workSec = workSec,
+            restSec = restSec,
+            sets = sets,
+            taskType = taskType,
+            exerciseMode = exerciseMode,
+            targetReps = targetReps,
+            tempoConfig = TempoConfig(repPrepSec = repPrepSec, repActionSec = repActionSec),
+        )
     }
-    val totalWork = TimerEngineMath.totalWorkSec(workSec, sets)
-    val totalRest = TimerEngineMath.totalRestSec(restSec, sets)
-    val totalDuration = TimerEngineMath.totalDurationSec(prepareSec, workSec, restSec, sets)
+    val totalWork = previewPreset.totalWorkSec
+    val totalRest = previewPreset.totalRestSec
+    val totalDuration = previewPreset.totalDurationSec
 
     val cueSummary = buildList {
         if (soundEnabled) add("声音")
@@ -199,7 +253,7 @@ fun TimerEditorScreen(
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it.take(30) },
-                    placeholder = { Text("名称（如：吊单杠、平板支撑）") },
+                    placeholder = { Text(if (isWorkout) "名称（如：吊单杠、离心引体）" else "名称（如：番茄工作法、敷面膜）") },
                     singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = Color.Transparent,
@@ -211,6 +265,74 @@ fun TimerEditorScreen(
                         .fillMaxWidth()
                         .padding(horizontal = 6.dp, vertical = 2.dp),
                 )
+            }
+
+            // Task mode toggle (LIFE default stays completely minimalist; WORKOUT unlocks tempo & RM)
+            TickCard(contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("任务模式", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            text = if (isWorkout) "启用节拍引导与 RM 渐进超负荷" else "极简计时，完成后直接结束",
+                            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SoftPill(
+                            label = "生活",
+                            selected = taskType == TaskType.LIFE,
+                            onClick = { taskType = TaskType.LIFE },
+                        )
+                        SoftPill(
+                            label = "运动",
+                            selected = taskType == TaskType.WORKOUT,
+                            onClick = { taskType = TaskType.WORKOUT },
+                        )
+                    }
+                }
+
+                AnimatedVisibility(visible = isWorkout) {
+                    Column(modifier = Modifier.padding(top = 12.dp)) {
+                        HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+                        Spacer(Modifier.height(12.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text("执行方式", style = MaterialTheme.typography.bodyLarge)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                SoftPill(
+                                    label = "计时（悬垂/平板）",
+                                    selected = exerciseMode == ExerciseMode.TIME,
+                                    onClick = {
+                                        if (exerciseMode != ExerciseMode.TIME) {
+                                            exerciseMode = ExerciseMode.TIME
+                                            maxTargetValue = null
+                                            if (!stepCustomized) progressionStep = 5
+                                        }
+                                    },
+                                )
+                                SoftPill(
+                                    label = "按次（引体/俯卧撑）",
+                                    selected = exerciseMode == ExerciseMode.REPS,
+                                    onClick = {
+                                        if (exerciseMode != ExerciseMode.REPS) {
+                                            exerciseMode = ExerciseMode.REPS
+                                            maxTargetValue = null
+                                            if (!stepCustomized) progressionStep = 1
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
             // 2x2 Floating core parameter grid
@@ -227,14 +349,25 @@ fun TimerEditorScreen(
                         onClick = { activeSheet = TimerParamSheet.PREPARE },
                         modifier = Modifier.weight(1f),
                     )
-                    ParamMetricTile(
-                        title = "动作",
-                        value = TimerEngineMath.formatClock(workSec.toLong()),
-                        caption = "每组持续",
-                        dotColor = PhaseColors.WorkBg,
-                        onClick = { activeSheet = TimerParamSheet.WORK },
-                        modifier = Modifier.weight(1f),
-                    )
+                    if (isRepsMode) {
+                        ParamMetricTile(
+                            title = "目标次数",
+                            value = "$targetReps 次",
+                            caption = "约 ${TimerEngineMath.formatCompactDuration(previewPreset.effectiveWorkSec)}/组",
+                            dotColor = ModeColors.TempoElectricBlue,
+                            onClick = { activeSheet = TimerParamSheet.REPS },
+                            modifier = Modifier.weight(1f),
+                        )
+                    } else {
+                        ParamMetricTile(
+                            title = "动作",
+                            value = TimerEngineMath.formatClock(workSec.toLong()),
+                            caption = "每组持续",
+                            dotColor = PhaseColors.WorkBg,
+                            onClick = { activeSheet = TimerParamSheet.WORK },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -256,6 +389,128 @@ fun TimerEditorScreen(
                         onClick = { activeSheet = TimerParamSheet.SETS },
                         modifier = Modifier.weight(1f),
                     )
+                }
+            }
+
+            // Tempo guide settings (only shown in WORKOUT + REPS mode)
+            AnimatedVisibility(visible = isRepsMode) {
+                TickCard(contentPadding = PaddingValues(18.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text("节拍引导（Tempo）", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                text = "单次 ${tempoConfig.repCycleSec} 秒",
+                                style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                                color = ModeColors.TempoElectricBlue,
+                            )
+                        }
+                        TempoStepperRow(
+                            label = "准备间隔",
+                            subtitle = "每次动作前缓冲（可设为 0 秒）",
+                            value = repPrepSec,
+                            unit = "秒",
+                            minVal = 0,
+                            maxVal = 30,
+                            onChange = { repPrepSec = it },
+                        )
+                        HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+                        TempoStepperRow(
+                            label = "动作 / 离心",
+                            subtitle = "每次动作受控时长",
+                            value = repActionSec,
+                            unit = "秒",
+                            minVal = 1,
+                            maxVal = 60,
+                            onChange = { repActionSec = it },
+                        )
+                        HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+                        Text("节拍提示方式", style = MaterialTheme.typography.bodyLarge)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            TempoCueMode.entries.forEach { mode ->
+                                SoftPill(
+                                    label = mode.label,
+                                    selected = tempoCueMode == mode,
+                                    onClick = { tempoCueMode = mode },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // RM Progressive Overload settings (shown for all WORKOUT presets, hidden for LIFE)
+            AnimatedVisibility(visible = isWorkout) {
+                val unit = if (isRepsMode) "次" else "秒"
+                val stepOptions = if (isRepsMode) listOf(1, 2, 3) else listOf(5, 10, 15, 30)
+                val capOptions = if (isRepsMode) listOf(8, 10, 12, 15, 20) else listOf(30, 60, 90, 120)
+
+                TickCard(contentPadding = PaddingValues(18.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("RM 进阶规则", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                text = "训练结束后按「轻松 / 刚好 / 吃力」自动调整下次目标",
+                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Text("每次进阶 / 降阶步长", style = MaterialTheme.typography.bodyLarge)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            stepOptions.forEach { option ->
+                                SoftPill(
+                                    label = "±$option$unit",
+                                    selected = progressionStep == option,
+                                    onClick = {
+                                        progressionStep = option
+                                        stepCustomized = true
+                                    },
+                                )
+                            }
+                        }
+                        HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("进阶上限（可选）", style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                text = "达到上限后提示切换更难的动作变式",
+                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            SoftPill(
+                                label = "不设上限",
+                                selected = maxTargetValue == null,
+                                onClick = { maxTargetValue = null },
+                            )
+                            capOptions.forEach { cap ->
+                                val capLabel = if (isRepsMode) "${cap}次" else TimerEngineMath.formatCompactDuration(cap)
+                                SoftPill(
+                                    label = capLabel,
+                                    selected = maxTargetValue == cap,
+                                    onClick = { maxTargetValue = cap },
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
@@ -368,6 +623,11 @@ fun TimerEditorScreen(
                     maxSec = 86400,
                     quickPresets = listOf(15, 30, 45, 60, 120, 300, 600, 1500),
                     onChange = { workSec = it },
+                    onDone = { activeSheet = null },
+                )
+                TimerParamSheet.REPS -> RepsSheetContent(
+                    reps = targetReps,
+                    onChange = { targetReps = it },
                     onDone = { activeSheet = null },
                 )
                 TimerParamSheet.REST -> DurationSheetContent(
@@ -679,6 +939,189 @@ private fun SetsSheetContent(
                         val parsed = input.toIntOrNull()
                         if (parsed == null || parsed !in 1..999) {
                             err = "请输入 1 到 999 之间的整数"
+                        } else {
+                            onChange(parsed)
+                            showManualDialog = false
+                        }
+                    }
+                ) { Text("确定") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showManualDialog = false }) { Text("取消") }
+            },
+        )
+    }
+}
+
+@Composable
+private fun TempoStepperRow(
+    label: String,
+    subtitle: String,
+    value: Int,
+    unit: String,
+    minVal: Int,
+    maxVal: Int,
+    onChange: (Int) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(label, style = MaterialTheme.typography.bodyLarge)
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            RepeatingIconButton(
+                onStep = { onChange((value - 1).coerceAtLeast(minVal)) },
+                enabled = value > minVal,
+                contentDescription = "减少$label",
+                isAdd = false,
+            )
+            Text(
+                text = "$value $unit",
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFeatureSettings = "tnum",
+                ),
+            )
+            RepeatingIconButton(
+                onStep = { onChange((value + 1).coerceAtMost(maxVal)) },
+                enabled = value < maxVal,
+                contentDescription = "增加$label",
+                isAdd = true,
+            )
+        }
+    }
+}
+
+@Composable
+private fun RepsSheetContent(
+    reps: Int,
+    onChange: (Int) -> Unit,
+    onDone: () -> Unit,
+) {
+    var showManualDialog by remember { mutableStateOf(false) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 24.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("每组目标次数", style = MaterialTheme.typography.titleLarge)
+            Text(
+                text = "1～200 次，按节拍播完后自动进入组间休息",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            RepeatingIconButton(
+                onStep = { onChange((reps - 1).coerceAtLeast(1)) },
+                enabled = reps > 1,
+                contentDescription = "减少次数",
+                isAdd = false,
+            )
+            Surface(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 14.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .clickable { showManualDialog = true },
+                color = MaterialTheme.colorScheme.surfaceVariant,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 14.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "$reps 次",
+                        style = MaterialTheme.typography.displayLarge.copy(
+                            fontSize = 36.sp,
+                            fontFeatureSettings = "tnum",
+                        ),
+                    )
+                }
+            }
+            RepeatingIconButton(
+                onStep = { onChange((reps + 1).coerceAtMost(200)) },
+                enabled = reps < 200,
+                contentDescription = "增加次数",
+                isAdd = true,
+            )
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            listOf(3, 5, 6, 8, 10, 12, 15).forEach { count ->
+                SoftPill(
+                    label = "$count 次",
+                    selected = reps == count,
+                    onClick = { onChange(count) },
+                )
+            }
+        }
+
+        Button(
+            onClick = onDone,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(52.dp),
+            shape = RoundedCornerShape(26.dp),
+        ) {
+            Text("完成", fontWeight = FontWeight.Bold)
+        }
+        Spacer(Modifier.height(8.dp))
+    }
+
+    if (showManualDialog) {
+        var input by remember { mutableStateOf(reps.toString()) }
+        var err by remember { mutableStateOf<String?>(null) }
+        AlertDialog(
+            onDismissRequest = { showManualDialog = false },
+            title = { Text("输入目标次数") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedTextField(
+                        value = input,
+                        onValueChange = { input = it.filter(Char::isDigit).take(3); err = null },
+                        label = { Text("次数（1～200）") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    err?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val parsed = input.toIntOrNull()
+                        if (parsed == null || parsed !in 1..200) {
+                            err = "请输入 1 到 200 之间的整数"
                         } else {
                             onChange(parsed)
                             showManualDialog = false

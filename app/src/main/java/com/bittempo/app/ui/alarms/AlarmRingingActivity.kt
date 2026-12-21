@@ -321,8 +321,13 @@ private fun RingingAlarmCard(
                         color = Color.White,
                         style = MaterialTheme.typography.titleLarge,
                     )
+                    val specLine = if (preset.isRepsMode) {
+                        "目标 ${preset.targetReps} 次（节拍 ${preset.tempoConfig.formatCompact()}）/ 休息 ${TimerEngineMath.formatDurationChinese(preset.restSec.toLong())} / ${preset.sets} 组"
+                    } else {
+                        "动作 ${TimerEngineMath.formatDurationChinese(preset.workSec.toLong())} / 休息 ${TimerEngineMath.formatDurationChinese(preset.restSec.toLong())} / ${preset.sets} 组"
+                    }
                     Text(
-                        text = "动作 ${TimerEngineMath.formatDurationChinese(preset.workSec.toLong())} / 休息 ${TimerEngineMath.formatDurationChinese(preset.restSec.toLong())} / ${preset.sets} 组",
+                        text = specLine,
                         color = Color(0xFFD6CFC7),
                         style = MaterialTheme.typography.bodyLarge,
                         textAlign = TextAlign.Center,
