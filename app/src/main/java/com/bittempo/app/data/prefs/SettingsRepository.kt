@@ -29,6 +29,7 @@ data class AppSettings(
     val defaultAlarmVibration: Boolean = true,
     val defaultSnoozeMinutes: Int = 10,
     val alarmAutoStopMinutes: Int = 3,
+    val alarmPermissionGuideSeen: Boolean = false,
     // Timer defaults
     val defaultPrepareSec: Int = 5,
     val defaultTimerSound: Boolean = true,
@@ -48,6 +49,7 @@ class SettingsRepository(private val context: Context) {
         val DEFAULT_ALARM_VIBRATION = booleanPreferencesKey("default_alarm_vibration")
         val DEFAULT_SNOOZE_MINUTES = intPreferencesKey("default_snooze_minutes")
         val ALARM_AUTO_STOP_MINUTES = intPreferencesKey("alarm_auto_stop_minutes")
+        val ALARM_PERMISSION_GUIDE_SEEN = booleanPreferencesKey("alarm_permission_guide_seen")
         val DEFAULT_PREPARE_SEC = intPreferencesKey("default_prepare_sec")
         val DEFAULT_TIMER_SOUND = booleanPreferencesKey("default_timer_sound")
         val DEFAULT_TIMER_COUNTDOWN = booleanPreferencesKey("default_timer_countdown")
@@ -69,6 +71,7 @@ class SettingsRepository(private val context: Context) {
                 defaultAlarmVibration = prefs[Keys.DEFAULT_ALARM_VIBRATION] ?: true,
                 defaultSnoozeMinutes = prefs[Keys.DEFAULT_SNOOZE_MINUTES] ?: 10,
                 alarmAutoStopMinutes = prefs[Keys.ALARM_AUTO_STOP_MINUTES] ?: 3,
+                alarmPermissionGuideSeen = prefs[Keys.ALARM_PERMISSION_GUIDE_SEEN] ?: false,
                 defaultPrepareSec = prefs[Keys.DEFAULT_PREPARE_SEC] ?: 5,
                 defaultTimerSound = prefs[Keys.DEFAULT_TIMER_SOUND] ?: true,
                 defaultTimerCountdown = prefs[Keys.DEFAULT_TIMER_COUNTDOWN] ?: true,
@@ -109,6 +112,10 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setAlarmAutoStopMinutes(minutes: Int) {
         context.dataStore.edit { it[Keys.ALARM_AUTO_STOP_MINUTES] = minutes.coerceIn(1, 30) }
+    }
+
+    suspend fun markAlarmPermissionGuideSeen() {
+        context.dataStore.edit { it[Keys.ALARM_PERMISSION_GUIDE_SEEN] = true }
     }
 
     suspend fun setDefaultPrepareSec(sec: Int) {

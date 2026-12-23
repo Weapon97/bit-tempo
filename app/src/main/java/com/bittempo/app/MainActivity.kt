@@ -26,6 +26,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -33,18 +34,23 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.bittempo.app.data.prefs.AppSettings
+import com.bittempo.app.data.repository.SaveAlarmResult
 import com.bittempo.app.domain.alarm.AlarmScheduleCalculator
 import com.bittempo.app.domain.model.BottomTab
 import com.bittempo.app.domain.model.TaskType
 import com.bittempo.app.domain.model.TimerPreset
+import com.bittempo.app.system.AlarmRingingService
 import com.bittempo.app.system.PermissionStatusChecker
 import com.bittempo.app.ui.alarms.AlarmDraft
 import com.bittempo.app.ui.alarms.AlarmEditorScreen
 import com.bittempo.app.ui.alarms.AlarmListScreen
+import com.bittempo.app.ui.alarms.AlarmRingingActivity
 import com.bittempo.app.ui.calendar.WorkoutCalendarScreen
 import com.bittempo.app.ui.components.SlimBottomBar
 import com.bittempo.app.ui.components.TimerConflictDialog
+import com.bittempo.app.ui.settings.AlarmPermissionsSheet
 import com.bittempo.app.ui.settings.SettingsScreen
 import com.bittempo.app.ui.theme.BitTempoTheme
 import com.bittempo.app.ui.timers.TimerEditorScreen
@@ -52,6 +58,8 @@ import com.bittempo.app.ui.timers.TimerExecutionScreen
 import com.bittempo.app.ui.timers.TimerListScreen
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+
+private enum class PermissionEntry { MANUAL, FIRST_ALARM }
 
 private sealed interface Screen {
     data object MainTabs : Screen
@@ -122,6 +130,8 @@ private fun BitTempoRoot(
     var alarmDraft by remember { mutableStateOf(AlarmDraft()) }
     var pendingConflictPreset by remember { mutableStateOf<TimerPreset?>(null) }
     var permissionHealth by remember { mutableStateOf(PermissionStatusChecker.check(context)) }
+    var permissionEntry by rememberSaveable { mutableStateOf<PermissionEntry?>(null) }
+    var notificationPromptShown by rememberSaveable { mutableStateOf(false) }
     val alarmSnackbarHostState = remember { SnackbarHostState() }
     val timerSnackbarHostState = remember { SnackbarHostState() }
     val calendarSnackbarHostState = remember { SnackbarHostState() }
@@ -132,16 +142,49 @@ private fun BitTempoRoot(
         permissionHealth = PermissionStatusChecker.check(context)
     }
 
-    fun requestNotificationPermissionIfNeeded() {
+    fun requestNotificationPermissionIfNeeded(): Boolean {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val granted = ContextCompat.checkSelfPermission(
                 context,
                 Manifest.permission.POST_NOTIFICATIONS,
             ) == PackageManager.PERMISSION_GRANTED
-            if (!granted) {
+            if (!granted && !notificationPromptShown) {
+                notificationPromptShown = true
                 notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                return true
             }
         }
+        return false
+    }
+
+    fun markPermissionGuideSeen() {
+        if (!settings.alarmPermissionGuideSeen) {
+            scope.launch { app.settingsRepository.markAlarmPermissionGuideSeen() }
+        }
+    }
+
+    fun openPermissions(entry: PermissionEntry) {
+        permissionHealth = PermissionStatusChecker.check(context)
+        permissionEntry = entry
+        markPermissionGuideSeen()
+    }
+
+    val firstEnabledAlarm = !settings.alarmPermissionGuideSeen && alarms.none { it.enabled }
+
+    suspend fun showAlarmSaved(result: SaveAlarmResult) {
+        val next = result.nextTriggerAt ?: return
+        if (firstEnabledAlarm) {
+            openPermissions(PermissionEntry.FIRST_ALARM)
+            return
+        }
+        val message = if (result.scheduledSuccessfully) {
+            val remaining = AlarmScheduleCalculator.formatRelativeRemaining(next, System.currentTimeMillis())
+            "提醒已保存，$remaining 后响铃"
+        } else {
+            "提醒已保存，但未能安排响铃，请检查闹钟权限"
+        }
+        val host = if (selectedTab == BottomTab.TIMERS) timerSnackbarHostState else alarmSnackbarHostState
+        host.showSnackbar(message)
     }
 
     // Restore last used bottom tab once on startup
@@ -158,6 +201,21 @@ private fun BitTempoRoot(
         if (openTimerNonce > 0 && app.timerController.state.value.snapshot != null) {
             selectedTab = BottomTab.TIMERS
             backStack = listOf(Screen.MainTabs, Screen.TimerExecution)
+        }
+    }
+
+    // Keep a way to stop an alarm even if the OS suppresses all notifications.
+    // Only show it over our own visible UI, once per occurrence (including on Back).
+    LaunchedEffect(lifecycleOwner) {
+        var lastShownAt: Long? = null
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            AlarmRingingService.activeAlarmsFlow.collect { active ->
+                val alarm = active.firstOrNull() ?: return@collect
+                if (alarm.triggeredAtWallMs != lastShownAt) {
+                    lastShownAt = alarm.triggeredAtWallMs
+                    context.startActivity(Intent(context, AlarmRingingActivity::class.java))
+                }
+            }
         }
     }
 
@@ -229,7 +287,9 @@ private fun BitTempoRoot(
                                 alarms = alarms,
                                 presetsById = presetsById,
                                 use24Hour = settings.use24Hour,
-                                permissionHealth = permissionHealth,
+                                permissionWarning = permissionHealth.alarmWarning,
+                                showPermissionTip = !settings.alarmPermissionGuideSeen,
+                                onDismissPermissionTip = { markPermissionGuideSeen() },
                                 runtimeTimerState = runtimeTimerState,
                                 snackbarHostState = alarmSnackbarHostState,
                                 onCreateAlarm = {
@@ -242,21 +302,9 @@ private fun BitTempoRoot(
                                     pushScreen(Screen.AlarmEditor)
                                 },
                                 onToggleAlarm = { alarmId, enabled ->
-                                    if (enabled) requestNotificationPermissionIfNeeded()
                                     scope.launch {
                                         val res = app.repository.toggleAlarm(alarmId, enabled)
-                                        if (res != null && enabled && res.nextTriggerAt != null) {
-                                            val rel = AlarmScheduleCalculator.formatRelativeRemaining(
-                                                res.nextTriggerAt,
-                                                System.currentTimeMillis(),
-                                            )
-                                            val msg = if (res.scheduledSuccessfully) {
-                                                "闹钟已开启，将在 $rel 后响铃"
-                                            } else {
-                                                "闹钟已保存，但调度权限受限，请前往设置授权"
-                                            }
-                                            alarmSnackbarHostState.showSnackbar(msg)
-                                        }
+                                        if (res != null && enabled) showAlarmSaved(res)
                                     }
                                 },
                                 onSkipNext = { alarmId ->
@@ -277,10 +325,7 @@ private fun BitTempoRoot(
                                 onOpenLinkedPreset = { presetId ->
                                     pushScreen(Screen.TimerEditor(presetId = presetId, fromPicker = false))
                                 },
-                                onOpenPermissions = {
-                                    selectedTab = BottomTab.SETTINGS
-                                    scope.launch { app.settingsRepository.setLastTab(BottomTab.SETTINGS) }
-                                },
+                                onOpenPermissions = { openPermissions(PermissionEntry.MANUAL) },
                                 onReturnToActiveTimer = {
                                     pushScreen(Screen.TimerExecution)
                                 },
@@ -350,6 +395,7 @@ private fun BitTempoRoot(
                             BottomTab.SETTINGS -> SettingsScreen(
                                 settings = settings,
                                 permissionHealth = permissionHealth,
+                                onOpenPermissions = { openPermissions(PermissionEntry.MANUAL) },
                                 onThemeModeChange = { scope.launch { app.settingsRepository.setThemeMode(it) } },
                                 onUse24HourChange = { scope.launch { app.settingsRepository.setUse24Hour(it) } },
                                 onDefaultRingtoneChange = { scope.launch { app.settingsRepository.setDefaultRingtoneUri(it) } },
@@ -471,25 +517,25 @@ private fun BitTempoRoot(
                 },
                 onCancel = { popScreen() },
                 onSave = { domainAlarm ->
-                    requestNotificationPermissionIfNeeded()
                     scope.launch {
                         val res = app.repository.saveAlarm(domainAlarm)
                         popScreen()
-                        if (domainAlarm.enabled && res.nextTriggerAt != null) {
-                            val rel = AlarmScheduleCalculator.formatRelativeRemaining(
-                                res.nextTriggerAt,
-                                System.currentTimeMillis(),
-                            )
-                            val msg = if (res.scheduledSuccessfully) {
-                                "闹钟已设置，将在 $rel 后响铃"
-                            } else {
-                                "闹钟已保存，但精确闹钟权限未授予，请前往设置授权"
-                            }
-                            val host = if (selectedTab == BottomTab.TIMERS) timerSnackbarHostState else alarmSnackbarHostState
-                            host.showSnackbar(msg)
-                        }
+                        if (domainAlarm.enabled) showAlarmSaved(res)
                     }
                 },
+            )
+        }
+
+        permissionEntry?.let { entry ->
+            AlarmPermissionsSheet(
+                health = permissionHealth,
+                afterSave = entry == PermissionEntry.FIRST_ALARM,
+                onNotificationClick = {
+                    if (!requestNotificationPermissionIfNeeded()) {
+                        PermissionStatusChecker.openNotificationSettings(context)
+                    }
+                },
+                onDismiss = { permissionEntry = null },
             )
         }
 

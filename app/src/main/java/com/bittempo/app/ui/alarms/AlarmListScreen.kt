@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Alarm
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
@@ -56,7 +57,6 @@ import com.bittempo.app.domain.model.TaskType
 import com.bittempo.app.domain.model.TimerPreset
 import com.bittempo.app.domain.model.TimerRuntimeState
 import com.bittempo.app.domain.workout.WorkoutProgressionEngine
-import com.bittempo.app.system.PermissionHealth
 import com.bittempo.app.ui.components.ActiveTimerBanner
 import com.bittempo.app.ui.components.AddButton
 import com.bittempo.app.ui.components.EmptyListHint
@@ -80,7 +80,9 @@ fun AlarmListScreen(
     alarms: List<PeriodicAlarm>,
     presetsById: Map<Long, TimerPreset>,
     use24Hour: Boolean,
-    permissionHealth: PermissionHealth,
+    permissionWarning: String?,
+    showPermissionTip: Boolean,
+    onDismissPermissionTip: () -> Unit,
     runtimeTimerState: TimerRuntimeState,
     snackbarHostState: SnackbarHostState,
     onCreateAlarm: () -> Unit,
@@ -163,8 +165,13 @@ fun AlarmListScreen(
             if (runtimeTimerState.hasTimerEntry) {
                 ActiveTimerBanner(runtimeTimerState, onReturnToActiveTimer, Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
             }
-            if (permissionHealth.hasAlarmSchedulingIssue && alarms.any { it.enabled }) {
-                PermissionWarningBanner(permissionHealth, onOpenPermissions, Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
+            if ((permissionWarning != null || showPermissionTip) && alarms.any { it.enabled }) {
+                PermissionBanner(
+                    warning = permissionWarning,
+                    onFix = onOpenPermissions,
+                    onDismissTip = onDismissPermissionTip,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+                )
             }
             if (alarms.isEmpty()) {
                 EmptyListHint(Icons.Default.Alarm, "添加第一条提醒，比如每 3 天浇花", "＋ 新建提醒", onCreateAlarm)
@@ -226,24 +233,32 @@ fun AlarmListScreen(
 }
 
 @Composable
-private fun PermissionWarningBanner(
-    permissionHealth: PermissionHealth,
+private fun PermissionBanner(
+    warning: String?,
     onFix: () -> Unit,
+    onDismissTip: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val reason = when {
-        !permissionHealth.canScheduleExactAlarms -> "精确闹钟权限未开启，闹钟可能无法按时响铃"
-        !permissionHealth.notificationsEnabled -> "通知权限未开启，响铃与后台提醒可能受限"
-        else -> "部分提醒权限受限"
-    }
+    val colors = MaterialTheme.colorScheme
     Surface(
         modifier = modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable(onClick = onFix),
-        color = MaterialTheme.colorScheme.errorContainer,
+        color = if (warning == null) colors.primaryContainer else colors.errorContainer,
     ) {
-        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Default.Warning, null, Modifier.size(18.dp))
-            Text(reason, Modifier.weight(1f).padding(horizontal = 8.dp), style = MaterialTheme.typography.bodyMedium)
-            Text("去设置", style = MaterialTheme.typography.labelLarge)
+        Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(if (warning == null) Icons.Default.Alarm else Icons.Default.Warning, null, Modifier.size(18.dp))
+            Text(
+                warning ?: "闹钟只响铃、不弹窗？",
+                Modifier.weight(1f).padding(horizontal = 8.dp, vertical = 12.dp),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            if (warning == null) {
+                Text("去检查", style = MaterialTheme.typography.labelLarge)
+                IconButton(onClick = onDismissTip) {
+                    Icon(Icons.Default.Close, "不再提示", Modifier.size(18.dp))
+                }
+            } else {
+                Text("去设置", Modifier.padding(end = 12.dp), style = MaterialTheme.typography.labelLarge)
+            }
         }
     }
 }

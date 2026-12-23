@@ -55,7 +55,6 @@ import com.bittempo.app.data.prefs.AppSettings
 import com.bittempo.app.domain.model.AudioFocusMode
 import com.bittempo.app.domain.model.ThemeMode
 import com.bittempo.app.system.PermissionHealth
-import com.bittempo.app.system.PermissionStatusChecker
 import com.bittempo.app.ui.alarms.resolveRingtoneTitle
 import com.bittempo.app.ui.components.TickCard
 import com.bittempo.app.ui.components.TickSwitch
@@ -64,6 +63,7 @@ import com.bittempo.app.ui.components.TickSwitch
 fun SettingsScreen(
     settings: AppSettings,
     permissionHealth: PermissionHealth,
+    onOpenPermissions: () -> Unit,
     onThemeModeChange: (ThemeMode) -> Unit,
     onUse24HourChange: (Boolean) -> Unit,
     onDefaultRingtoneChange: (String?) -> Unit,
@@ -134,6 +134,12 @@ fun SettingsScreen(
                     subtitle = "关闭后按 12 小时制显示",
                     checked = settings.use24Hour,
                     onCheckedChange = onUse24HourChange,
+                )
+                SettingsHairline()
+                ClickableSettingRow(
+                    title = "闹钟权限与保障",
+                    value = if (permissionHealth.alarmWarning != null) "去设置" else "查看",
+                    onClick = onOpenPermissions,
                 )
             }
 
@@ -220,44 +226,7 @@ fun SettingsScreen(
                 )
             }
 
-            // 4. Permissions & Reliability
-            SettingsGroupCard("提醒权限") {
-                PermissionRow(
-                    title = "通知权限",
-                    subtitle = "用于锁屏闹钟与后台计时进度",
-                    granted = permissionHealth.notificationsEnabled,
-                    onClick = { PermissionStatusChecker.openNotificationSettings(context) },
-                )
-                SettingsHairline()
-                PermissionRow(
-                    title = "精确闹钟权限",
-                    subtitle = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) "保障按指定时刻精准响铃" else "Android 11 原生支持精确调度",
-                    granted = permissionHealth.canScheduleExactAlarms,
-                    onClick = { PermissionStatusChecker.openExactAlarmSettings(context) },
-                )
-                SettingsHairline()
-                PermissionRow(
-                    title = "锁屏全屏提醒",
-                    subtitle = "息屏或锁屏时亮屏展示响铃页",
-                    granted = permissionHealth.canUseFullScreenIntent,
-                    onClick = { PermissionStatusChecker.openFullScreenIntentSettings(context) },
-                )
-                SettingsHairline()
-                PermissionRow(
-                    title = "忽略电池优化",
-                    subtitle = "减少系统休眠导致的提醒延迟",
-                    granted = permissionHealth.ignoringBatteryOptimizations,
-                    onClick = { PermissionStatusChecker.openBatteryOptimizationSettings(context) },
-                )
-                SettingsHairline()
-                ClickableSettingRow(
-                    title = "应用系统详情（自启动/锁屏）",
-                    value = "前往检查",
-                    onClick = { PermissionStatusChecker.openAppDetails(context) },
-                )
-            }
-
-            // 5. About
+            // 4. About
             SettingsGroupCard("关于") {
                 Row(
                     modifier = Modifier
@@ -454,46 +423,6 @@ private fun ClickableSettingRow(
                 text = value,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Icon(
-                Icons.Default.ChevronRight,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-            )
-        }
-    }
-}
-
-@Composable
-private fun PermissionRow(
-    title: String,
-    subtitle: String,
-    granted: Boolean,
-    onClick: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
-            .clickable(onClick = onClick)
-            .padding(vertical = 13.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = if (granted) "已就绪" else "去开启",
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = if (granted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
             )
             Icon(
                 Icons.Default.ChevronRight,

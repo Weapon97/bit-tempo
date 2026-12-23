@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.content.Context
 
 object NotificationChannels {
+    const val ALARM_PREPARING = "bittempo_alarm_preparing"
     const val ALARM_RINGING = "bittempo_alarm_ringing"
     const val ALARM_MISSED = "bittempo_alarm_missed"
     const val TIMER_RUNNING = "bittempo_timer_running"
@@ -19,6 +20,18 @@ object NotificationChannels {
 
     fun ensureCreated(context: Context) {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+
+        // The short-lived foreground placeholder must not show a heads-up before
+        // the real alarm notification with its full-screen intent and actions.
+        val preparing = NotificationChannel(
+            ALARM_PREPARING,
+            "闹钟准备",
+            NotificationManager.IMPORTANCE_LOW,
+        ).apply {
+            setSound(null, null)
+            enableVibration(false)
+            setShowBadge(false)
+        }
 
         val alarmRinging = NotificationChannel(
             ALARM_RINGING,
@@ -65,7 +78,7 @@ object NotificationChannels {
         }
 
         manager.createNotificationChannels(
-            listOf(alarmRinging, alarmMissed, timerRunning, timerCompleted)
+            listOf(preparing, alarmRinging, alarmMissed, timerRunning, timerCompleted)
         )
     }
 }

@@ -1,5 +1,6 @@
 package com.bittempo.app.system
 
+import android.app.KeyguardManager
 import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -107,16 +108,16 @@ class AlarmRingingService : Service() {
         _isRinging.value = true
 
         acquireWakeLock(settings.alarmAutoStopMinutes)
-        pulseScreenWakeUp()
 
-        // Post the REAL ringing notification under a fresh ID so Android fires fullScreenIntent
-        // reliably after _activeAlarms is populated, then cancel the preparing placeholder.
+        // Let SystemUI see the original screen state. The ringing activity turns the
+        // screen on; waking it here can turn a full-screen alarm into a banner.
         startForegroundCompat(
             NotificationChannels.NOTIF_ID_ALARM_RINGING,
             buildNotification(updated.firstOrNull()),
         )
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.cancel(NotificationChannels.NOTIF_ID_ALARM_PREPARING)
+        if (current.isEmpty()) launchLockedScreenFallback()
 
         // Start a single audio/vibration stream if not already playing (PRD Section 6: multi-alarm single ringtone)
         if (!audioMuted && mediaPlayer == null && updated.any { it.soundEnabled }) {
@@ -128,10 +129,15 @@ class AlarmRingingService : Service() {
         }
 
         restartAutoStopTimer(settings.alarmAutoStopMinutes)
-        launchRingingActivity()
     }
 
-    private fun launchRingingActivity() {
+    private fun launchLockedScreenFallback() {
+        // Some OEMs allow a separate lock-screen launch. Never take over an
+        // unlocked screen or override a disabled full-screen notification.
+        val power = getSystemService(Context.POWER_SERVICE) as PowerManager
+        val keyguard = getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
+        if (power.isInteractive && !keyguard.isKeyguardLocked) return
+        if (!PermissionStatusChecker.check(this).allowsLockScreenFallback) return
         val activityIntent = Intent(this, AlarmRingingActivity::class.java).apply {
             addFlags(
                 Intent.FLAG_ACTIVITY_NEW_TASK or
@@ -266,12 +272,10 @@ class AlarmRingingService : Service() {
     }
 
     private fun buildPreparingNotification(): Notification =
-        NotificationCompat.Builder(this, NotificationChannels.ALARM_RINGING)
+        NotificationCompat.Builder(this, NotificationChannels.ALARM_PREPARING)
             .setSmallIcon(R.drawable.ic_stat_bittempo)
             .setContentTitle("闹钟正在触发…")
-            .setCategory(NotificationCompat.CATEGORY_ALARM)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
             .setOngoing(true)
             .build()
 
@@ -313,6 +317,7 @@ class AlarmRingingService : Service() {
             .setContentText(text)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setOngoing(true)
             .setAutoCancel(false)
@@ -348,19 +353,6 @@ class AlarmRingingService : Service() {
             )
         } else {
             startForeground(notificationId, notification)
-        }
-    }
-
-    @Suppress("DEPRECATION")
-    private fun pulseScreenWakeUp() {
-        val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
-        if (pm.isInteractive) return
-        runCatching {
-            val screenLock = pm.newWakeLock(
-                PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP,
-                "BitTempo:AlarmScreenWake",
-            ).apply { setReferenceCounted(false) }
-            screenLock.acquire(3_000L)
         }
     }
 

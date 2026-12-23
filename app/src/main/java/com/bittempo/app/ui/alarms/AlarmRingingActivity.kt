@@ -11,8 +11,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -29,17 +29,18 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -197,7 +198,7 @@ private fun RingingScreenContent(
     }
     val dateLine = "${today.monthValue} 月 ${today.dayOfMonth} 日 $weekdayText"
 
-    Box(
+    Column(
         modifier = Modifier
             .fillMaxSize()
             .background(Color(0xFF141820))
@@ -205,7 +206,8 @@ private fun RingingScreenContent(
     ) {
         Column(
             modifier = Modifier
-                .fillMaxSize()
+                .fillMaxWidth()
+                .weight(1f)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp, vertical = 28.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -242,6 +244,12 @@ private fun RingingScreenContent(
                     onSnooze = { onSnooze(alarm) },
                     onDismiss = { onDismiss(alarm) },
                 )
+            }
+        }
+        // Keep the single alarm's controls visible even with long notes or large fonts.
+        alarms.singleOrNull()?.let { alarm ->
+            Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 20.dp)) {
+                AlarmControls(alarm, allowSwipe = true, onSnooze = { onSnooze(alarm) }, onDismiss = { onDismiss(alarm) })
             }
         }
     }
@@ -362,37 +370,61 @@ private fun RingingAlarmCard(
             ) {
                 Text("开始计时", fontSize = 18.sp, fontWeight = FontWeight.Bold)
             }
-        } else {
-            Spacer(Modifier.height(48.dp))
         }
 
-        if (alarm.snoozeMinutes > 0) {
+        if (compact) {
             Spacer(Modifier.height(14.dp))
-            OutlinedButton(
-                onClick = onSnooze,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp),
-                shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
-            ) {
-                Text("${alarm.snoozeMinutes} 分钟后提醒", fontSize = 16.sp)
-            }
+            AlarmControls(alarm, allowSwipe = false, onSnooze = onSnooze, onDismiss = onDismiss)
         }
+    }
+}
 
-        Spacer(Modifier.height(14.dp))
-        Button(
-            onClick = onDismiss,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(56.dp),
-            shape = RoundedCornerShape(14.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = Color(0xFFDC2626),
-                contentColor = Color.White,
-            ),
+@Composable
+private fun AlarmControls(
+    alarm: RingingAlarmItem,
+    allowSwipe: Boolean,
+    onSnooze: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    if (alarm.snoozeMinutes > 0) {
+        OutlinedButton(
+            onClick = onSnooze,
+            modifier = Modifier.fillMaxWidth().height(52.dp),
+            shape = RoundedCornerShape(16.dp),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
         ) {
-            Text("关闭本次提醒", fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            Text("${alarm.snoozeMinutes} 分钟后提醒", fontSize = 16.sp)
         }
+        Spacer(Modifier.height(14.dp))
+    }
+
+    // Only the fixed button handles swipes. Scrolling a list of alarms must not dismiss one.
+    var progress by remember(alarm.alarmId) { mutableFloatStateOf(0f) }
+    val swipe = if (!allowSwipe) Modifier else Modifier.pointerInput(alarm.alarmId) {
+        val threshold = 52.dp.toPx()
+        detectVerticalDragGestures(
+            onDragStart = { progress = 0f },
+            onDragCancel = { progress = 0f },
+            onDragEnd = {
+                if (progress >= 1f) onDismiss()
+                progress = 0f
+            },
+        ) { change, delta ->
+            change.consume()
+            progress = (progress - delta / threshold).coerceIn(0f, 1f)
+        }
+    }
+    Button(
+        onClick = onDismiss,
+        modifier = Modifier.fillMaxWidth().height(56.dp).then(swipe),
+        shape = RoundedCornerShape(14.dp),
+        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626), contentColor = Color.White),
+    ) {
+        val label = when {
+            !allowSwipe -> "关闭本次提醒"
+            progress >= 1f -> "松开关闭"
+            else -> "点击或上滑关闭"
+        }
+        Text(label, fontSize = 17.sp, fontWeight = FontWeight.Bold)
     }
 }
