@@ -348,13 +348,13 @@ private fun ActiveExecutionContent(
             else -> snapshot.effectiveWorkLabel
         }
         TimerPhase.REST -> snapshot.effectiveRestLabel
-        TimerPhase.COOLDOWN -> "冷身"
+        TimerPhase.COOLDOWN -> "放松中"
         TimerPhase.PAUSED -> {
             val orig = when (runtimeState.pausedFromPhase) {
                 TimerPhase.PREPARE -> "准备"
                 TimerPhase.WORK -> if (isFreeRepsWork) "自由按次" else if (simple) "倒计时" else snapshot.effectiveWorkLabel
                 TimerPhase.REST -> snapshot.effectiveRestLabel
-                TimerPhase.COOLDOWN -> "冷身"
+                TimerPhase.COOLDOWN -> "运动后放松"
                 else -> ""
             }
             "已暂停 · $orig"
@@ -364,8 +364,7 @@ private fun ActiveExecutionContent(
 
     val setHeader = when (runtimeState.effectivePhase) {
         TimerPhase.PREPARE -> "共 ${snapshot.sets} 组"
-        TimerPhase.REST -> "已完成 ${runtimeState.completedSets}/${snapshot.sets} 组"
-        TimerPhase.COOLDOWN -> "冷身收尾"
+        TimerPhase.REST, TimerPhase.COOLDOWN -> "已完成 ${runtimeState.completedSets}/${snapshot.sets} 组"
         else -> "第 ${runtimeState.currentSet}/${snapshot.sets} 组"
     }
 
@@ -535,7 +534,7 @@ private fun ActiveExecutionContent(
             // Prominent manual complete CTA during free-reps WORK phase
             if (isFreeRepsWork && runtimeState.phase.isRunning) {
                 val completeLabel = when {
-                    runtimeState.currentSet >= snapshot.sets && snapshot.cooldownSec > 0 -> "完成本组 · 开始冷身"
+                    runtimeState.currentSet >= snapshot.sets && snapshot.cooldownSec > 0 -> "完成本组 · 开始放松"
                     runtimeState.currentSet >= snapshot.sets -> "完成全部训练"
                     snapshot.restSec > 0 -> "完成第 ${runtimeState.currentSet} 组 · 开始休息"
                     else -> "完成第 ${runtimeState.currentSet} 组 · 下一组"

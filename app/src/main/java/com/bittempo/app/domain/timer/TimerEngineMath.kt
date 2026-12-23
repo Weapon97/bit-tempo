@@ -54,7 +54,7 @@ object TimerEngineMath {
                 }
             }
             TimerCue.REST_START -> "${snapshot.effectiveRestLabel}，${formatDurationChinese(snapshot.restSec.toLong())}"
-            TimerCue.COOLDOWN_START -> "进入冷身，${formatDurationChinese(snapshot.cooldownSec.toLong())}"
+            TimerCue.COOLDOWN_START -> "开始放松，${formatDurationChinese(snapshot.cooldownSec.toLong())}"
             TimerCue.FINISHED -> "训练完成，干得漂亮"
             else -> null
         }
@@ -640,7 +640,7 @@ object TimerEngineMath {
             TimerPhase.WORK -> {
                 if (state.currentSet >= snapshot.sets) {
                     when {
-                        snapshot.cooldownSec > 0 -> "接下来冷身 ${formatDurationChinese(snapshot.cooldownSec.toLong())}"
+                        snapshot.cooldownSec > 0 -> "接下来放松 ${formatDurationChinese(snapshot.cooldownSec.toLong())}"
                         snapshot.isFreeRepsMode -> "最后一组 · 完成后点击下方结束"
                         else -> "最后一组 · 即将完成"
                     }
@@ -659,7 +659,7 @@ object TimerEngineMath {
                 }
             }
             TimerPhase.REST -> "接下来第 ${state.currentSet + 1} 组 · $workDesc"
-            TimerPhase.COOLDOWN -> "冷身收尾 · 即将完成"
+            TimerPhase.COOLDOWN -> "即将结束"
             TimerPhase.FINISHED -> "全部完成"
             else -> ""
         }

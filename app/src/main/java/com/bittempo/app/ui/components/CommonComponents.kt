@@ -60,7 +60,7 @@ fun ActiveTimerBanner(
         TimerPhase.PREPARE -> "准备中"
         TimerPhase.WORK -> if (snap.isFreeRepsMode) "自由按次" else if (!snap.isWorkout && snap.sets == 1) "计时中" else "${snap.effectiveWorkLabel}中"
         TimerPhase.REST -> "${snap.effectiveRestLabel}中"
-        TimerPhase.COOLDOWN -> "冷身中"
+        TimerPhase.COOLDOWN -> "放松中"
         TimerPhase.PAUSED -> "已暂停"
         TimerPhase.FINISHED -> "训练完成"
         else -> ""

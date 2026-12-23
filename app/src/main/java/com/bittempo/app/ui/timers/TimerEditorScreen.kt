@@ -372,7 +372,7 @@ fun TimerEditorScreen(
                 }
             }
             if (isWorkout) {
-                EditorRow("训练设置", if (showAdvancedOptions) "收起" else "目标调整、冷身、语音") {
+                EditorRow("训练设置", if (showAdvancedOptions) "收起" else "目标调整、放松、语音") {
                     showAdvancedOptions = !showAdvancedOptions
                 }
             }
@@ -445,7 +445,7 @@ fun TimerEditorScreen(
                 TickCard(contentPadding = PaddingValues(vertical = 8.dp)) {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("阶段名称、冷身与语音", style = MaterialTheme.typography.titleMedium)
+                            Text("阶段名称、放松与语音", style = MaterialTheme.typography.titleMedium)
                             Text(
                                 text = "选择跑步组合时自动开启阶段播报",
                                 style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
@@ -508,15 +508,15 @@ fun TimerEditorScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
                             Column(Modifier.weight(1f)) {
-                                Text("冷身 / 收尾", style = MaterialTheme.typography.bodyLarge)
+                                Text("运动后放松", style = MaterialTheme.typography.bodyLarge)
                                 Text(
-                                    text = "末组结束后追加缓冲倒计时（如慢走拉伸）",
+                                    text = "最后一组做完后，留点时间慢走或拉伸",
                                     style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
                             Text(
-                                text = if (cooldownSec == 0) "不冷身" else TimerEngineMath.formatClock(cooldownSec.toLong()),
+                                text = if (cooldownSec == 0) "不设置" else TimerEngineMath.formatClock(cooldownSec.toLong()),
                                 style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
                                 color = if (cooldownSec > 0) PhaseColors.CooldownBg else MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -585,7 +585,7 @@ fun TimerEditorScreen(
                 )
                 TimerParamSheet.REST -> DurationSheetContent(
                     title = "${restLabel.trim().ifEmpty { "休息" }}时间",
-                    subtitle = "仅在组间执行，最后一组完成后直接结束或进入冷身",
+                    subtitle = "只在两组之间休息，最后一组后不再休息",
                     seconds = restSec,
                     minSec = 0,
                     maxSec = 86400,
@@ -594,8 +594,8 @@ fun TimerEditorScreen(
                     onDone = { activeSheet = null },
                 )
                 TimerParamSheet.COOLDOWN -> DurationSheetContent(
-                    title = "冷身 / 收尾时间",
-                    subtitle = "末组完成后执行一次，设为 0 则直接结算",
+                    title = "运动后放松时间",
+                    subtitle = "设为 0 秒，最后一组做完就结束",
                     seconds = cooldownSec,
                     minSec = 0,
                     maxSec = 3600,

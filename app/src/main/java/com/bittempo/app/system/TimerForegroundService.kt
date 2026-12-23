@@ -146,7 +146,7 @@ class TimerForegroundService : Service() {
             TimerPhase.PREPARE -> "准备"
             TimerPhase.WORK -> if (isFreeRepsWork) "自由按次" else (snap?.effectiveWorkLabel ?: "动作")
             TimerPhase.REST -> snap?.effectiveRestLabel ?: "休息"
-            TimerPhase.COOLDOWN -> "冷身"
+            TimerPhase.COOLDOWN -> "放松中"
             TimerPhase.PAUSED -> "已暂停"
             else -> "计时"
         }

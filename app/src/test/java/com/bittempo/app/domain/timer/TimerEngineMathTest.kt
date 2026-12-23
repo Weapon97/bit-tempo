@@ -430,14 +430,14 @@ class TimerEngineMathTest {
         step = TimerEngineMath.tick(step.state, 360_000L)
         assertEquals(TimerPhase.WORK, step.state.phase)
         assertEquals("最后一组，快跑，1 分钟", step.tempoSpeech)
-        assertEquals("接下来冷身 3 分钟", TimerEngineMath.nextPhaseLabel(step.state))
+        assertEquals("接下来放松 3 分钟", TimerEngineMath.nextPhaseLabel(step.state))
 
-        // Enter COOLDOWN (冷身)
+        // Enter COOLDOWN (运动后放松)
         step = TimerEngineMath.tick(step.state, 420_000L)
         assertEquals(TimerPhase.COOLDOWN, step.state.phase)
         assertEquals(TimerCue.COOLDOWN_START, step.cue)
-        assertEquals("进入冷身，3 分钟", step.tempoSpeech)
-        assertEquals("冷身收尾 · 即将完成", TimerEngineMath.nextPhaseLabel(step.state))
+        assertEquals("开始放松，3 分钟", step.tempoSpeech)
+        assertEquals("即将结束", TimerEngineMath.nextPhaseLabel(step.state))
         assertEquals(180_000L, TimerEngineMath.totalRemainingMs(step.state))
 
         // Finish

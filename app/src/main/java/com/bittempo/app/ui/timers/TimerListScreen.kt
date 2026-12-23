@@ -268,6 +268,6 @@ internal fun TimerPreset.listSummary(): String = buildList {
     if (isFreeRepsMode) add("自由节奏")
     if (isTempoRepsMode) add("节拍 ${tempoConfig.repCycleSec} 秒/次")
     if (sets > 1 && restSec > 0) add("$effectiveRestLabel ${TimerEngineMath.formatCompactDuration(restSec)}")
-    if (cooldownSec > 0) add("冷身 ${TimerEngineMath.formatCompactDuration(cooldownSec)}")
+    if (cooldownSec > 0) add("运动后放松 ${TimerEngineMath.formatCompactDuration(cooldownSec)}")
     if (!isFreeRepsMode && (sets > 1 || prepareSec > 0 || cooldownSec > 0)) add("共 ${TimerEngineMath.formatClock(totalDurationSec)}")
 }.joinToString(" · ")
