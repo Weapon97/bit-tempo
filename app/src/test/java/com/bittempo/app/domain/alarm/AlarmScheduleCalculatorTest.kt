@@ -226,6 +226,19 @@ class AlarmScheduleCalculatorTest {
     }
 
     @Test
+    fun postponingAfterSkipUsesTheNextActualTrainingDay() {
+        val alarm = PeriodicAlarm(
+            alarmTime = LocalTime.of(18, 30),
+            startDate = LocalDate.of(2026, 12, 20),
+            intervalDays = 2,
+            skippedDate = LocalDate.of(2026, 12, 22),
+        )
+        val now = instantOf(2026, 12, 21, 12, 0)
+        val postponed = AlarmScheduleCalculator.computePostponedStartDate(alarm, now = now, zone = zone)
+        assertEquals(LocalDate.of(2026, 12, 25), postponed)
+    }
+
+    @Test
     fun postponeByOneDay_shiftsNextOccurrenceAndPreservesIntervalSpacing() {
         val everyOtherDay = PeriodicAlarm(
             id = 10,

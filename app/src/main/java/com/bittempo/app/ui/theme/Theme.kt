@@ -20,120 +20,84 @@ import androidx.core.view.WindowCompat
 import com.bittempo.app.domain.model.ThemeMode
 
 object BrandColors {
-    val Orange = Color(0xFFF56526)
-    val OrangeSoft = Color(0xFFFFE6D8)
-    val CreamBg = Color(0xFFFFF8EB)
-    val PureWhite = Color(0xFFFFFFFF)
-    val Charcoal = Color(0xFF252525)
-    val WarmGray = Color(0xFF8C8883)
-    val WarmBorder = Color(0xFFF0E6D6)
-    val WarmSurfaceTint = Color(0xFFF7EFE0)
+    val Blue = Color(0xFF4169DC)
+    val Orange = Color(0xFFE17937)
 }
 
-// Harmonized phase accent colors (Prepare amber, Work brand orange, Rest calm blue, Finish emerald)
 object PhaseColors {
-    val PrepareBg = Color(0xFFF59E0B)
-    val PrepareFg = Color(0xFF252525)
-    val WorkBg = Color(0xFFF56526)
-    val WorkFg = Color(0xFFFFFFFF)
-    val RestBg = Color(0xFF2563EB)
-    val RestFg = Color(0xFFFFFFFF)
-    val CooldownBg = Color(0xFF0D9488)
-    val CooldownFg = Color(0xFFFFFFFF)
-    val PausedBg = Color(0xFF8C8883)
-    val PausedFg = Color(0xFFFFFFFF)
-    val FinishedBg = Color(0xFF16A34A)
-    val FinishedFg = Color(0xFFFFFFFF)
+    val CooldownBg = Color(0xFF138579)
 }
 
-// Dual-mode identity colors: LIFE uses calm cool slate-blue; WORKOUT uses energetic warm orange & electric blue.
 object ModeColors {
-    val LifeAccentLight = Color(0xFF3B6B8C)
-    val LifeAccentDark = Color(0xFF7FB3D5)
-    val LifeBadgeBgLight = Color(0xFFE7F0F7)
-    val LifeBadgeBgDark = Color(0xFF1E2E3B)
-    val LifeBadgeFgLight = Color(0xFF254A63)
-    val LifeBadgeFgDark = Color(0xFFC5DFF2)
-
-    val WorkoutAccentLight = BrandColors.Orange
-    val WorkoutAccentDark = Color(0xFFFF7A42)
-    val WorkoutBadgeBgLight = Color(0xFFFFE6D8)
-    val WorkoutBadgeBgDark = Color(0xFF472110)
-    val WorkoutBadgeFgLight = Color(0xFFC2410C)
-    val WorkoutBadgeFgDark = Color(0xFFFFD8C4)
-    val TempoElectricBlue = Color(0xFF2563EB)
+    val TempoElectricBlue = BrandColors.Blue
 }
 
 private val LightColorScheme = lightColorScheme(
-    primary = BrandColors.Orange,
-    onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = BrandColors.OrangeSoft,
-    onPrimaryContainer = Color(0xFF8C2D05),
-    secondary = Color(0xFFE05214),
-    onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFFFEFE3),
-    onSecondaryContainer = Color(0xFF7A2806),
-    tertiary = Color(0xFFD97706),
-    onTertiary = Color(0xFFFFFFFF),
-    tertiaryContainer = Color(0xFFFEF3C7),
-    onTertiaryContainer = Color(0xFF78350F),
-    background = BrandColors.CreamBg,
-    onBackground = BrandColors.Charcoal,
-    surface = BrandColors.PureWhite,
-    onSurface = BrandColors.Charcoal,
-    surfaceVariant = BrandColors.WarmSurfaceTint,
-    onSurfaceVariant = BrandColors.WarmGray,
-    surfaceContainerLowest = BrandColors.PureWhite,
-    surfaceContainerLow = BrandColors.PureWhite,
-    surfaceContainer = BrandColors.PureWhite,
-    surfaceContainerHigh = Color(0xFFFFFBF2),
-    surfaceContainerHighest = BrandColors.WarmSurfaceTint,
-    outline = Color(0xFFE4D8C5),
-    outlineVariant = BrandColors.WarmBorder,
-    error = Color(0xFFD93829),
-    onError = Color(0xFFFFFFFF),
-    errorContainer = Color(0xFFFEECEB),
-    onErrorContainer = Color(0xFF8C1D18),
+    primary = BrandColors.Blue,
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFFEBF0FF),
+    onPrimaryContainer = Color(0xFF284BAF),
+    secondary = Color(0xFF506591),
+    secondaryContainer = Color(0xFFEDF1FA),
+    onSecondaryContainer = Color(0xFF344C78),
+    tertiary = Color(0xFF147668),
+    tertiaryContainer = Color(0xFFE4F7F2),
+    onTertiaryContainer = Color(0xFF175B53),
+    background = Color.White,
+    onBackground = Color(0xFF212633),
+    surface = Color.White,
+    onSurface = Color(0xFF212633),
+    surfaceVariant = Color(0xFFF4F6FA),
+    onSurfaceVariant = Color(0xFF687183),
+    surfaceContainerLowest = Color.White,
+    surfaceContainerLow = Color(0xFFFAFBFD),
+    surfaceContainer = Color(0xFFF5F7FB),
+    surfaceContainerHigh = Color(0xFFF0F3F9),
+    surfaceContainerHighest = Color(0xFFEAEEF5),
+    outline = Color(0xFFAFB7C6),
+    outlineVariant = Color(0xFFE8EBF1),
+    error = Color(0xFFC63D48),
+    onError = Color.White,
+    errorContainer = Color(0xFFFFEFF0),
+    onErrorContainer = Color(0xFF952D38),
 )
 
 private val DarkColorScheme = darkColorScheme(
-    primary = Color(0xFFFF7A42),
-    onPrimary = Color(0xFF2E1103),
-    primaryContainer = Color(0xFF5A220A),
-    onPrimaryContainer = Color(0xFFFFE6D8),
-    secondary = Color(0xFFFF9A6B),
-    onSecondary = Color(0xFF2E1103),
-    secondaryContainer = Color(0xFF472110),
-    onSecondaryContainer = Color(0xFFFFE6D8),
-    tertiary = Color(0xFFFBBF24),
-    onTertiary = Color(0xFF451A03),
-    tertiaryContainer = Color(0xFF6B350C),
-    onTertiaryContainer = Color(0xFFFEF3C7),
-    background = Color(0xFF181512),
-    onBackground = Color(0xFFF7F2EA),
-    surface = Color(0xFF231F1B),
-    onSurface = Color(0xFFF7F2EA),
-    surfaceVariant = Color(0xFF2E2924),
-    onSurfaceVariant = Color(0xFFA9A29B),
-    surfaceContainerLowest = Color(0xFF1D1A17),
-    surfaceContainerLow = Color(0xFF231F1B),
-    surfaceContainer = Color(0xFF26211D),
-    surfaceContainerHigh = Color(0xFF2E2924),
-    surfaceContainerHighest = Color(0xFF38322C),
-    outline = Color(0xFF4B433C),
-    outlineVariant = Color(0xFF36302B),
-    error = Color(0xFFF87171),
-    onError = Color(0xFF5C1111),
-    errorContainer = Color(0xFF5C1A1A),
-    onErrorContainer = Color(0xFFFEE2E2),
+    primary = Color(0xFF9BB7FF),
+    onPrimary = Color(0xFF102C69),
+    primaryContainer = Color(0xFF22375E),
+    onPrimaryContainer = Color(0xFFD8E4FF),
+    secondary = Color(0xFFB4C5E8),
+    secondaryContainer = Color(0xFF2A374F),
+    onSecondaryContainer = Color(0xFFD6E2FE),
+    tertiary = Color(0xFF74D5C1),
+    tertiaryContainer = Color(0xFF173F3B),
+    onTertiaryContainer = Color(0xFFAEF5E2),
+    background = Color(0xFF15171C),
+    onBackground = Color(0xFFE9EBF2),
+    surface = Color(0xFF15171C),
+    onSurface = Color(0xFFE9EBF2),
+    surfaceVariant = Color(0xFF232731),
+    onSurfaceVariant = Color(0xFFAAB2C3),
+    surfaceContainerLowest = Color(0xFF101216),
+    surfaceContainerLow = Color(0xFF1B1E25),
+    surfaceContainer = Color(0xFF21252F),
+    surfaceContainerHigh = Color(0xFF292E39),
+    surfaceContainerHighest = Color(0xFF343945),
+    outline = Color(0xFF646E82),
+    outlineVariant = Color(0xFF303641),
+    error = Color(0xFFFFA0A4),
+    onError = Color(0xFF530C16),
+    errorContainer = Color(0xFF501E28),
+    onErrorContainer = Color(0xFFFFD9DC),
 )
 
 private val BitTempoShapes = Shapes(
-    extraSmall = RoundedCornerShape(8.dp),
-    small = RoundedCornerShape(14.dp),
-    medium = RoundedCornerShape(20.dp),
-    large = RoundedCornerShape(24.dp),
-    extraLarge = RoundedCornerShape(30.dp),
+    extraSmall = RoundedCornerShape(4.dp),
+    small = RoundedCornerShape(8.dp),
+    medium = RoundedCornerShape(10.dp),
+    large = RoundedCornerShape(14.dp),
+    extraLarge = RoundedCornerShape(18.dp),
 )
 
 private val BitTempoTypography = Typography(
@@ -152,14 +116,14 @@ private val BitTempoTypography = Typography(
         letterSpacing = (-0.3).sp,
     ),
     titleLarge = TextStyle(
-        fontSize = 21.sp,
+        fontSize = 19.sp,
         lineHeight = 28.sp,
         fontWeight = FontWeight.SemiBold,
     ),
     titleMedium = TextStyle(
         fontSize = 16.sp,
-        lineHeight = 22.sp,
-        fontWeight = FontWeight.SemiBold,
+        lineHeight = 23.sp,
+        fontWeight = FontWeight.Medium,
     ),
     bodyLarge = TextStyle(
         fontSize = 15.sp,

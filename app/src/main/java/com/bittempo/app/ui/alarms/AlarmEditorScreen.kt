@@ -12,10 +12,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -32,28 +30,24 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -75,13 +69,11 @@ import com.bittempo.app.domain.alarm.AlarmScheduleCalculator
 import com.bittempo.app.domain.model.PeriodicAlarm
 import com.bittempo.app.domain.model.TaskType
 import com.bittempo.app.domain.model.TimerPreset
-import com.bittempo.app.domain.timer.TimerEngineMath
-import com.bittempo.app.domain.workout.WorkoutProgressionEngine
+import com.bittempo.app.ui.components.EditorRow
 import com.bittempo.app.ui.components.InlineTimeWheelPicker
 import com.bittempo.app.ui.components.SoftPill
-import com.bittempo.app.ui.components.TaskModeBadge
-import com.bittempo.app.ui.components.TickCard
 import com.bittempo.app.ui.components.TickSwitch
+import com.bittempo.app.ui.timers.listSummary
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -168,6 +160,7 @@ data class AlarmDraft(
 @Composable
 fun AlarmEditorScreen(
     draft: AlarmDraft,
+    original: PeriodicAlarm?,
     presets: List<TimerPreset>,
     linkedPreset: TimerPreset?,
     use24Hour: Boolean,
@@ -181,6 +174,8 @@ fun AlarmEditorScreen(
     var showDatePicker by remember { mutableStateOf(false) }
     var showCustomIntervalDialog by remember { mutableStateOf(false) }
     var showTimerSheet by remember { mutableStateOf(false) }
+    var showTime by remember { mutableStateOf(false) }
+    var showRepeat by remember { mutableStateOf(false) }
     var showMoreOptions by remember { mutableStateOf(false) }
 
     val ringtoneLauncher = rememberLauncherForActivityResult(
@@ -203,14 +198,12 @@ fun AlarmEditorScreen(
 
     val zone = remember { ZoneId.systemDefault() }
     val validInterval = draft.intervalDaysInt ?: 1
-    val previewOccurrences = remember(draft.startDate, draft.alarmTime, validInterval) {
+    val unchangedSchedule = original != null && original.startDate == draft.startDate &&
+        original.alarmTime == draft.alarmTime && original.intervalDays == validInterval
+    val skip = draft.skippedDate.takeIf { unchangedSchedule }
+    val previewOccurrences = remember(draft.startDate, draft.alarmTime, validInterval, skip) {
         AlarmScheduleCalculator.computeUpcomingOccurrences(
-            startDate = draft.startDate,
-            alarmTime = draft.alarmTime,
-            intervalDays = validInterval,
-            now = Instant.now(),
-            count = 3,
-            zone = zone,
+            draft.startDate, draft.alarmTime, validInterval, Instant.now(), zone = zone, skipDate = skip,
         )
     }
 
@@ -221,278 +214,87 @@ fun AlarmEditorScreen(
         if (draft.remark.isNotBlank()) add("有备注")
     }.ifEmpty { listOf("静音") }.joinToString(" · ")
 
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                    titleContentColor = MaterialTheme.colorScheme.onBackground,
-                ),
-                navigationIcon = {
-                    TextButton(onClick = onCancel) {
-                        Text("取消", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                },
-                title = {
-                    Text(
-                        text = if (draft.id > 0L) "编辑闹钟" else "新建闹钟",
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                },
-                actions = {
-                    TextButton(onClick = { onSave(draft.toDomain()) }) {
-                        Text("保存", fontWeight = FontWeight.Bold)
-                    }
-                },
-            )
-        },
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            // 1. Embedded smooth time wheel picker (no clunky system popup!)
-            TickCard(
-                cornerRadius = 24.dp,
-                contentPadding = PaddingValues(vertical = 10.dp),
-            ) {
-                InlineTimeWheelPicker(
-                    time = draft.alarmTime,
-                    onTimeChange = { onDraftChange(draft.copy(alarmTime = it)) },
-                )
+    ModalBottomSheet(
+        onDismissRequest = onCancel,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp),
+    ) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(if (draft.id == 0L) "新建提醒" else "编辑提醒", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                TextButton(onClick = onCancel) { Text("取消", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                TextButton(onClick = {
+                    onSave(draft.copy(taskType = linkedPreset?.taskType ?: draft.taskType).toDomain())
+                }) { Text("保存", fontWeight = FontWeight.SemiBold) }
             }
-
-            // 2. Clean cycle card with borderless soft pills
-            TickCard(contentPadding = PaddingValues(18.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text("重复周期", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        text = AlarmScheduleCalculator.formatIntervalLabel(validInterval),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-
-                Spacer(Modifier.height(12.dp))
-                val quickIntervals = listOf(1, 2, 3, 7, 14)
-                val isCustomInterval = validInterval !in quickIntervals
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    quickIntervals.forEach { days ->
-                        SoftPill(
-                            label = if (days == 1) "每天" else "每 $days 天",
-                            selected = validInterval == days,
-                            onClick = { onDraftChange(draft.copy(intervalDaysText = days.toString())) },
-                        )
-                    }
-                    SoftPill(
-                        label = if (isCustomInterval) "每 $validInterval 天" else "自定义",
-                        selected = isCustomInterval,
-                        onClick = { showCustomIntervalDialog = true },
-                    )
-                }
-
-                Spacer(Modifier.height(14.dp))
-                HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
-                Spacer(Modifier.height(12.dp))
-
-                val today = LocalDate.now()
-                val startShort = when (draft.startDate) {
-                    today -> "今天 (${draft.startDate.monthValue}/${draft.startDate.dayOfMonth})"
-                    today.plusDays(1) -> "明天 (${draft.startDate.monthValue}/${draft.startDate.dayOfMonth})"
-                    else -> draft.startDate.toString()
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Surface(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .clickable { showDatePicker = true },
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        shape = RoundedCornerShape(50),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.CalendarMonth,
-                                contentDescription = null,
-                                modifier = Modifier.size(15.dp),
-                                tint = MaterialTheme.colorScheme.primary,
-                            )
-                            Text(
-                                text = "起于 $startShort",
-                                style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
-                            )
-                        }
-                    }
-
-                    if (previewOccurrences.isNotEmpty()) {
-                        val next = previewOccurrences.first()
-                        Text(
-                            text = "下次 ${AlarmScheduleCalculator.formatDateWithTime(next, use24Hour, today.year)}",
-                            style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
-                            color = MaterialTheme.colorScheme.primary,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
-                    }
-                }
-
-                if (previewOccurrences.size >= 3) {
-                    Spacer(Modifier.height(8.dp))
-                    val upcoming = previewOccurrences.joinToString(" · ") { "${it.monthValue}/${it.dayOfMonth}" }
-                    Text(
-                        text = "计划日期：$upcoming",
-                        style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-
-            // 3. Name + Task Type + Linked Timer in one serene borderless card
-            TickCard {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 18.dp)) {
                 OutlinedTextField(
                     value = draft.name,
                     onValueChange = { onDraftChange(draft.copy(name = it.take(30))) },
-                    placeholder = { Text("闹钟名称（如：吊单杠、浇花）") },
+                    placeholder = { Text("提醒我做什么？") },
                     singleLine = true,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                    shape = RoundedCornerShape(10.dp),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = Color.Transparent,
                         unfocusedBorderColor = Color.Transparent,
-                        focusedContainerColor = Color.Transparent,
-                        unfocusedContainerColor = Color.Transparent,
+                        focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
                     ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
                 )
-                HorizontalDivider(
-                    modifier = Modifier.padding(horizontal = 18.dp),
-                    thickness = 0.5.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant,
-                )
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 18.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text("任务类型", style = MaterialTheme.typography.bodyLarge)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SoftPill(
-                            label = "生活",
-                            selected = draft.taskType == TaskType.LIFE,
-                            onClick = { onDraftChange(draft.copy(taskType = TaskType.LIFE)) },
-                        )
-                        SoftPill(
-                            label = "运动",
-                            selected = draft.taskType == TaskType.WORKOUT,
-                            onClick = { onDraftChange(draft.copy(taskType = TaskType.WORKOUT)) },
-                        )
-                    }
+                EditorRow("提醒时间", AlarmScheduleCalculator.formatTime(draft.alarmTime, use24Hour), Icons.Default.Schedule) {
+                    showTime = !showTime
+                    showRepeat = false
                 }
-                HorizontalDivider(
-                    modifier = Modifier.padding(horizontal = 18.dp),
-                    thickness = 0.5.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant,
-                )
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp))
-                        .clickable { showTimerSheet = true }
-                        .padding(horizontal = 18.dp, vertical = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
+                if (showTime) {
+                    InlineTimeWheelPicker(draft.alarmTime, onTimeChange = { onDraftChange(draft.copy(alarmTime = it)) })
+                }
+                EditorRow("重复", AlarmScheduleCalculator.formatIntervalLabel(validInterval), Icons.Default.Repeat) {
+                    showRepeat = !showRepeat
+                    showTime = false
+                }
+                if (showRepeat) {
+                    val quickIntervals = listOf(1, 2, 3, 7, 14)
                     Row(
-                        modifier = Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically,
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Timer,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(21.dp),
-                        )
-                        Spacer(Modifier.width(10.dp))
-                        Column {
-                            Text("关联计时器", style = MaterialTheme.typography.bodyLarge)
-                            Text(
-                                text = if (linkedPreset != null) {
-                                    "${linkedPreset.name} · ${TimerEngineMath.formatClock(linkedPreset.totalDurationSec)}"
-                                } else {
-                                    "不关联（可选）"
-                                },
-                                style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
-                                color = if (linkedPreset != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                        quickIntervals.forEach { days ->
+                            SoftPill(if (days == 1) "每天" else "每 $days 天", validInterval == days) {
+                                onDraftChange(draft.copy(intervalDaysText = days.toString()))
+                            }
                         }
+                        SoftPill("自定义", validInterval !in quickIntervals) { showCustomIntervalDialog = true }
                     }
-                    Icon(
-                        imageVector = Icons.Default.ChevronRight,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    EditorRow("从哪天开始", draft.startDate.toString(), Icons.Default.CalendarMonth) { showDatePicker = true }
+                    Text(
+                        "接下来：" + previewOccurrences.joinToString("  ·  ") { "${it.monthValue}/${it.dayOfMonth}" },
+                        Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium,
                     )
                 }
-            }
-
-            // 4. Collapsible "More options"
-            TickCard {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(20.dp))
-                        .clickable { showMoreOptions = !showMoreOptions }
-                        .padding(horizontal = 18.dp, vertical = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("更多选项", style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            text = moreSummary,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Icon(
-                        imageVector = if (showMoreOptions) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                        contentDescription = if (showMoreOptions) "收起" else "展开",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                EditorRow("添加计时", linkedPreset?.name ?: "无", Icons.Default.Timer) { showTimerSheet = true }
+                EditorRow("提醒方式", moreSummary, Icons.Default.MusicNote) {
+                    showMoreOptions = !showMoreOptions
+                    showTime = false
+                    showRepeat = false
                 }
-
                 AnimatedVisibility(visible = showMoreOptions) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(start = 18.dp, end = 18.dp, bottom = 16.dp),
+                            .padding(bottom = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+                        if (linkedPreset == null) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text("在训练日历显示计划", Modifier.weight(1f))
+                                TickSwitch(draft.taskType == TaskType.WORKOUT) { enabled ->
+                                    onDraftChange(draft.copy(taskType = if (enabled) TaskType.WORKOUT else TaskType.LIFE))
+                                }
+                            }
+                        }
                         Surface(
                             shape = RoundedCornerShape(14.dp),
                             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
@@ -591,9 +393,17 @@ fun AlarmEditorScreen(
                         }
                     }
                 }
+                val next = previewOccurrences.first()
+                val preview = when {
+                    !draft.enabled -> "提醒目前已关闭，可在列表中开启"
+                    unchangedSchedule && draft.snoozeUntil != null && draft.snoozeUntil > System.currentTimeMillis() &&
+                        draft.snoozeUntil < next.toInstant().toEpochMilli() ->
+                        "稍后提醒 · " + AlarmScheduleCalculator.formatDateWithTime(Instant.ofEpochMilli(draft.snoozeUntil).atZone(zone), use24Hour)
+                    else -> "下次提醒 · " + AlarmScheduleCalculator.formatDateWithTime(next, use24Hour)
+                }
+                Text(preview, Modifier.padding(top = 14.dp), style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-
-            Spacer(Modifier.height(24.dp))
         }
     }
 
@@ -604,7 +414,7 @@ fun AlarmEditorScreen(
             onDismissRequest = { showTimerSheet = false },
             sheetState = sheetState,
             containerColor = MaterialTheme.colorScheme.surface,
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp),
         ) {
             Column(
                 modifier = Modifier
@@ -613,22 +423,21 @@ fun AlarmEditorScreen(
                     .padding(horizontal = 20.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text("关联计时器", style = MaterialTheme.typography.titleLarge)
+                Text("添加计时", style = MaterialTheme.typography.titleLarge)
                 Text(
-                    text = "响铃时可直接一键启动所选预设，不改变闹钟周期",
+                    text = "响铃时可以一键开始计时",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
 
                 LazyColumn(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     item {
                         SheetPresetRow(
-                            title = "不关联",
-                            subtitle = "仅作为普通周期提醒",
-                            duration = null,
+                            title = "无",
+                            subtitle = "只响铃，不启动计时",
                             selected = draft.timerPresetId == null,
                             onClick = {
                                 onDraftChange(draft.copy(timerPresetId = null))
@@ -637,26 +446,9 @@ fun AlarmEditorScreen(
                         )
                     }
                     items(presets, key = { it.id }) { preset ->
-                        val rowSubtitle = if (preset.isWorkout) {
-                            buildList {
-                                if (preset.isRepsMode) {
-                                    add(WorkoutProgressionEngine.formatTargetSummary(preset))
-                                    if (preset.isFreeRepsMode) add("自由按次")
-                                    else if (preset.isTempoRepsMode) add("节拍 ${preset.tempoConfig.formatCompact()}")
-                                } else {
-                                    add("${preset.sets}组 × ${preset.effectiveWorkLabel} ${TimerEngineMath.formatCompactDuration(preset.workSec)}")
-                                }
-                                if (preset.restSec > 0) add("${preset.effectiveRestLabel} ${TimerEngineMath.formatCompactDuration(preset.restSec)}")
-                                if (preset.cooldownSec > 0) add("冷身 ${TimerEngineMath.formatCompactDuration(preset.cooldownSec)}")
-                            }.joinToString(" · ")
-                        } else {
-                            "动作 ${TimerEngineMath.formatDurationChinese(preset.workSec.toLong())} · 休息 ${TimerEngineMath.formatDurationChinese(preset.restSec.toLong())} · ${preset.sets} 组"
-                        }
                         SheetPresetRow(
                             title = preset.name,
-                            subtitle = rowSubtitle,
-                            taskType = preset.taskType,
-                            duration = TimerEngineMath.formatClock(preset.totalDurationSec),
+                            subtitle = preset.listSummary(),
                             selected = draft.timerPresetId == preset.id,
                             onClick = {
                                 onDraftChange(
@@ -698,7 +490,7 @@ fun AlarmEditorScreen(
                         )
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            text = "新建计时器预设",
+                            text = "新建计时",
                             color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.SemiBold,
                         )
@@ -784,10 +576,8 @@ fun AlarmEditorScreen(
 private fun SheetPresetRow(
     title: String,
     subtitle: String,
-    duration: String?,
     selected: Boolean,
     onClick: () -> Unit,
-    taskType: TaskType? = null,
 ) {
     Surface(
         modifier = Modifier
@@ -795,7 +585,7 @@ private fun SheetPresetRow(
             .clip(RoundedCornerShape(16.dp))
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(16.dp),
-        color = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+        color = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f) else MaterialTheme.colorScheme.surface,
     ) {
         Row(
             modifier = Modifier
@@ -806,35 +596,13 @@ private fun SheetPresetRow(
             RadioButton(selected = selected, onClick = onClick)
             Spacer(Modifier.width(6.dp))
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                    if (taskType != null) {
-                        TaskModeBadge(taskType = taskType)
-                    }
-                }
+                Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                )
-            }
-            if (duration != null) {
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = duration,
-                    style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
-                    color = MaterialTheme.colorScheme.primary,
                 )
             }
         }

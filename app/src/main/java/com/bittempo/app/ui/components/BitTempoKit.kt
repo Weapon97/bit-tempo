@@ -1,9 +1,7 @@
 package com.bittempo.app.ui.components
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -27,24 +25,23 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.outlined.Alarm
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Timer
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -59,7 +56,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -67,45 +63,29 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bittempo.app.domain.model.BottomTab
-import com.bittempo.app.domain.model.TaskType
-import com.bittempo.app.domain.model.TimerPreset
-import com.bittempo.app.ui.theme.BrandColors
-import com.bittempo.app.ui.theme.ModeColors
-import com.bittempo.app.ui.theme.PhaseColors
+import java.time.LocalTime
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
-import java.time.LocalTime
 
-/**
- * TickTick-inspired borderless floating card with ultra-soft warm diffused shadow.
- */
 @Composable
 fun TickCard(
     modifier: Modifier = Modifier,
-    cornerRadius: Dp = 20.dp,
+    cornerRadius: Dp = 10.dp,
     containerColor: Color = MaterialTheme.colorScheme.surface,
     contentPadding: PaddingValues = PaddingValues(0.dp),
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val shape = RoundedCornerShape(cornerRadius)
     Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .shadow(
-                elevation = 5.dp,
-                shape = shape,
-                ambientColor = Color(0x16B88D5E),
-                spotColor = Color(0x1AB88D5E),
-            ),
-        shape = shape,
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(cornerRadius),
         color = containerColor,
-        tonalElevation = 0.dp,
     ) {
         Column(
             modifier = Modifier
@@ -116,66 +96,40 @@ fun TickCard(
     }
 }
 
-/**
- * Sleek custom pill toggle replacing chunky Material 3 stock Switch.
- */
 @Composable
 fun TickSwitch(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
-    modifier: Modifier = Modifier,
 ) {
     val trackColor by animateColorAsState(
-        targetValue = if (checked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.55f),
-        animationSpec = tween(durationMillis = 180),
+        if (checked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.6f),
         label = "switchTrack",
     )
-    val thumbOffset by animateDpAsState(
-        targetValue = if (checked) 21.dp else 3.dp,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = Spring.DampingRatioNoBouncy),
-        label = "switchThumb",
-    )
-
+    val offset by animateDpAsState(if (checked) 21.dp else 3.dp, label = "switchThumb")
     Box(
-        modifier = modifier
-            .size(width = 46.dp, height = 26.dp)
-            .clip(CircleShape)
-            .background(trackColor)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = { onCheckedChange(!checked) },
-            ),
-        contentAlignment = Alignment.CenterStart,
+        modifier = Modifier.size(48.dp).toggleable(checked, role = Role.Switch, onValueChange = onCheckedChange),
+        contentAlignment = Alignment.Center,
     ) {
-        Box(
-            modifier = Modifier
-                .offset(x = thumbOffset)
-                .size(20.dp)
-                .shadow(2.dp, CircleShape, ambientColor = Color(0x28000000), spotColor = Color(0x30000000))
-                .clip(CircleShape)
-                .background(Color.White),
-        )
+        Box(Modifier.size(44.dp, 26.dp).background(trackColor, CircleShape)) {
+            Box(Modifier.offset(x = offset, y = 3.dp).size(20.dp).background(Color.White, CircleShape))
+        }
     }
 }
 
-/**
- * Borderless warm capsule chip replacing boxy Material 3 FilterChip.
- */
 @Composable
 fun SoftPill(
     label: String,
     selected: Boolean,
-    onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onClick: () -> Unit,
 ) {
     val bg by animateColorAsState(
-        targetValue = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+        targetValue = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
         animationSpec = tween(150),
         label = "pillBg",
     )
     val fg by animateColorAsState(
-        targetValue = if (selected) Color.White else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
+        targetValue = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
         animationSpec = tween(150),
         label = "pillFg",
     )
@@ -194,78 +148,39 @@ fun SoftPill(
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                 fontFeatureSettings = "tnum",
             ),
-            modifier = Modifier.padding(horizontal = 15.dp, vertical = 8.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
             maxLines = 1,
         )
     }
 }
 
-/**
- * TickTick-style bottom-right floating vibrant orange circular '+' button.
- */
 @Composable
-fun OrangeFab(
-    onClick: () -> Unit,
-    contentDescription: String,
-    modifier: Modifier = Modifier,
-) {
-    Box(
-        modifier = modifier
-            .size(58.dp)
-            .shadow(
-                elevation = 10.dp,
-                shape = CircleShape,
-                ambientColor = BrandColors.Orange.copy(alpha = 0.35f),
-                spotColor = BrandColors.Orange.copy(alpha = 0.55f),
-            )
-            .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.primary)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
+fun AddButton(onClick: () -> Unit, contentDescription: String) {
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.primary,
+        contentColor = MaterialTheme.colorScheme.onPrimary,
+        shadowElevation = 4.dp,
     ) {
-        Icon(
-            imageVector = Icons.Default.Add,
-            contentDescription = contentDescription,
-            tint = Color.White,
-            modifier = Modifier.size(28.dp),
-        )
+        Box(Modifier.size(54.dp), contentAlignment = Alignment.Center) {
+            Icon(Icons.Default.Add, contentDescription, modifier = Modifier.size(28.dp))
+        }
     }
 }
 
-/**
- * Refined circular play button for timer preset cards.
- */
 @Composable
-fun CircularPlayButton(
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Box(
-        modifier = modifier
-            .size(46.dp)
-            .shadow(
-                elevation = 6.dp,
-                shape = CircleShape,
-                ambientColor = BrandColors.Orange.copy(alpha = 0.3f),
-                spotColor = BrandColors.Orange.copy(alpha = 0.45f),
-            )
-            .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.primary)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            imageVector = Icons.Default.PlayArrow,
-            contentDescription = "开始计时",
-            tint = Color.White,
-            modifier = Modifier.size(24.dp),
-        )
+fun CircularPlayButton(onClick: () -> Unit) {
+    IconButton(onClick = onClick) {
+        Box(
+            Modifier.size(36.dp).background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(Icons.Default.PlayArrow, "开始计时", tint = MaterialTheme.colorScheme.primary)
+        }
     }
 }
 
-/**
- * Minimalist slim bottom bar (TickTick style: no bulky oval pill blob, crisp filled/outlined states).
- */
 @Composable
 fun SlimBottomBar(
     selectedTab: BottomTab,
@@ -285,7 +200,7 @@ fun SlimBottomBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(60.dp),
+                    .height(56.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 BottomTab.entries.forEach { tab ->
@@ -318,7 +233,7 @@ fun SlimBottomBar(
                             imageVector = icon,
                             contentDescription = tab.label,
                             tint = tint,
-                            modifier = Modifier.size(23.dp),
+                            modifier = Modifier.size(22.dp),
                         )
                         Spacer(Modifier.height(3.dp))
                         Text(
@@ -334,142 +249,6 @@ fun SlimBottomBar(
     }
 }
 
-/**
- * Proportional visual rhythm bar for interval presets: shows prepare (yellow), work (green), rest (blue).
- */
-@Composable
-fun IntervalRhythmBar(
-    preset: TimerPreset,
-    modifier: Modifier = Modifier,
-) {
-    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val workColor = if (preset.isWorkout) {
-        if (isDark) ModeColors.WorkoutAccentDark else ModeColors.WorkoutAccentLight
-    } else {
-        if (isDark) ModeColors.LifeAccentDark else ModeColors.LifeAccentLight
-    }
-    val workWeight = if (preset.isFreeRepsMode) 18f else preset.effectiveWorkSec.toFloat().coerceAtLeast(4f)
-    val segments = remember(preset.prepareSec, workWeight, preset.restSec, preset.cooldownSec, preset.sets, workColor) {
-        val list = mutableListOf<Pair<Float, Color>>()
-        if (preset.prepareSec > 0) {
-            list.add(preset.prepareSec.toFloat().coerceAtLeast(3f) to PhaseColors.PrepareBg)
-        }
-        val visualSets = preset.sets.coerceAtMost(6)
-        for (i in 1..visualSets) {
-            list.add(workWeight to workColor)
-            if (i < visualSets && preset.restSec > 0) {
-                list.add(preset.restSec.toFloat().coerceAtLeast(4f) to PhaseColors.RestBg)
-            }
-        }
-        if (preset.cooldownSec > 0) {
-            list.add(preset.cooldownSec.toFloat().coerceAtLeast(4f) to PhaseColors.CooldownBg)
-        }
-        val total = list.sumOf { it.first.toDouble() }.toFloat().coerceAtLeast(1f)
-        list.map { (weight, color) -> (weight / total).coerceAtLeast(0.04f) to color }
-    }
-
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(6.dp)
-            .clip(CircleShape),
-        horizontalArrangement = Arrangement.spacedBy(2.5.dp),
-    ) {
-        segments.forEach { (weight, color) ->
-            Box(
-                modifier = Modifier
-                    .weight(weight)
-                    .height(6.dp)
-                    .clip(CircleShape)
-                    .background(color.copy(alpha = 0.85f)),
-            )
-        }
-    }
-}
-
-@Composable
-fun ModeFilterRow(
-    selected: TaskType?,
-    onSelect: (TaskType?) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        SoftPill(
-            label = "全部",
-            selected = selected == null,
-            onClick = { onSelect(null) },
-        )
-        SoftPill(
-            label = "生活",
-            selected = selected == TaskType.LIFE,
-            onClick = { onSelect(TaskType.LIFE) },
-        )
-        SoftPill(
-            label = "运动",
-            selected = selected == TaskType.WORKOUT,
-            onClick = { onSelect(TaskType.WORKOUT) },
-        )
-    }
-}
-
-@Composable
-fun TaskModeBadge(
-    taskType: TaskType,
-    extraLabel: String? = null,
-    modifier: Modifier = Modifier,
-) {
-    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val bgColor = when (taskType) {
-        TaskType.LIFE -> if (isDark) ModeColors.LifeBadgeBgDark else ModeColors.LifeBadgeBgLight
-        TaskType.WORKOUT -> if (isDark) ModeColors.WorkoutBadgeBgDark else ModeColors.WorkoutBadgeBgLight
-    }
-    val fgColor = when (taskType) {
-        TaskType.LIFE -> if (isDark) ModeColors.LifeBadgeFgDark else ModeColors.LifeBadgeFgLight
-        TaskType.WORKOUT -> if (isDark) ModeColors.WorkoutBadgeFgDark else ModeColors.WorkoutBadgeFgLight
-    }
-    val icon = when (taskType) {
-        TaskType.LIFE -> Icons.Default.Schedule
-        TaskType.WORKOUT -> Icons.Default.FitnessCenter
-    }
-    val text = if (extraLabel.isNullOrBlank()) taskType.label else "${taskType.label} · $extraLabel"
-
-    Surface(
-        modifier = modifier,
-        shape = CircleShape,
-        color = bgColor,
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = fgColor,
-                modifier = Modifier.size(12.dp),
-            )
-            Text(
-                text = text,
-                color = fgColor,
-                style = MaterialTheme.typography.labelLarge.copy(
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    fontFeatureSettings = "tnum",
-                ),
-                maxLines = 1,
-            )
-        }
-    }
-}
-
-/**
- * Embedded TickTick/iOS-style snapping vertical time wheel picker (no ugly system clock dialog!).
- */
 @Composable
 fun InlineTimeWheelPicker(
     time: LocalTime,
@@ -633,7 +412,7 @@ fun CircularCountdownRing(
 
             // Soft translucent track
             drawArc(
-                color = color.copy(alpha = 0.22f),
+                color = color.copy(alpha = 0.12f),
                 startAngle = -90f,
                 sweepAngle = 360f,
                 useCenter = false,

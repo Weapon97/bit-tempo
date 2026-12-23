@@ -12,7 +12,10 @@ import com.bittempo.app.domain.model.TimerPhase
 import com.bittempo.app.domain.model.TimerPreset
 import com.bittempo.app.domain.model.TimerRunSnapshot
 import com.bittempo.app.domain.model.TimerRuntimeState
+import com.bittempo.app.domain.model.WorkoutFeedback
 import com.bittempo.app.domain.timer.TimerEngineMath
+import com.bittempo.app.domain.workout.actualTotalReps
+import com.bittempo.app.domain.workout.completedWorkout
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -20,6 +23,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 class TimerEngineController(
     private val context: Context,
@@ -33,6 +38,14 @@ class TimerEngineController(
     val state: StateFlow<TimerRuntimeState> = _state.asStateFlow()
 
     private val lock = Any()
+
+    // Queue Room writes in event order, including a restart immediately after finishing.
+    private val writes = Mutex()
+    private var completedLog: Pair<String, Long>? = null
+
+    private fun enqueueWrite(block: suspend () -> Unit) {
+        scope.launch { writes.withLock { block() } }
+    }
 
     fun hasActiveTask(): Boolean = _state.value.isActive
 
@@ -106,9 +119,7 @@ class TimerEngineController(
         synchronized(lock) {
             _state.value = TimerRuntimeState()
         }
-        scope.launch(Dispatchers.IO) {
-            repository.clearActiveTimerState()
-        }
+        enqueueWrite { repository.clearActiveTimerState() }
         stopForegroundService()
     }
 
@@ -129,11 +140,7 @@ class TimerEngineController(
             _state.value = step.state
             step
         }
-        if (result.state.phase == TimerPhase.FINISHED) {
-            scope.launch(Dispatchers.IO) { repository.clearActiveTimerState() }
-        } else {
-            persistStateAsync(result.state, nowElapsed, nowWall)
-        }
+        persistStateAsync(result.state, nowElapsed, nowWall)
         result.state.snapshot?.let { snap ->
             result.cue?.let { playCueAsync(it, snap, result.tempoSpeech) }
         }
@@ -156,7 +163,24 @@ class TimerEngineController(
         }
         if (updated.phase.isActiveTask) {
             persistStateAsync(updated, nowElapsed, nowWall)
+        } else if (updated.phase == TimerPhase.FINISHED) {
+            updateResult(updated)
         }
+    }
+
+    private fun updateResult(state: TimerRuntimeState, feedback: WorkoutFeedback? = null) {
+        enqueueWrite {
+            val (_, id) = completedLog?.takeIf { it.first == state.taskId } ?: return@enqueueWrite
+            repository.updateWorkoutResult(id, state.actualTotalReps, feedback)
+        }
+    }
+
+    fun confirmWorkout(taskId: String, feedback: WorkoutFeedback): Boolean {
+        val current = _state.value
+        if (current.taskId != taskId || current.phase != TimerPhase.FINISHED) return false
+        updateResult(current, feedback)
+        stopAndClear()
+        return true
     }
 
     /**
@@ -178,11 +202,7 @@ class TimerEngineController(
             playCueAsync(result.cue, snap, result.tempoSpeech)
         }
         if (result.phaseChanged) {
-            if (result.state.phase == TimerPhase.FINISHED) {
-                scope.launch(Dispatchers.IO) { repository.clearActiveTimerState() }
-            } else {
-                persistStateAsync(result.state, nowElapsed, nowWall)
-            }
+            persistStateAsync(result.state, nowElapsed, nowWall)
         }
         return result.state
     }
@@ -192,8 +212,9 @@ class TimerEngineController(
      * restarting from scratch or replaying expired cues (PRD Section 6).
      */
     fun restorePersistedTaskIfAny() {
-        scope.launch(Dispatchers.IO) {
+        scope.launch {
             val saved = repository.loadActiveTimerState() ?: return@launch
+            if (_state.value.phase != TimerPhase.IDLE) return@launch
             val restoredRaw = saved.toRuntimeState()
             if (restoredRaw.snapshot == null) {
                 repository.clearActiveTimerState()
@@ -234,15 +255,12 @@ class TimerEngineController(
                 }
                 val settled = TimerEngineMath.tick(adjusted, nowElapsed)
                 synchronized(lock) {
-                    if (_state.value.phase == TimerPhase.IDLE) {
-                        _state.value = settled.state
-                    }
+                    if (_state.value.phase != TimerPhase.IDLE) return@launch
+                    _state.value = settled.state
                 }
+                persistStateAsync(settled.state, nowElapsed, nowWall)
                 if (settled.state.phase.isRunning) {
-                    persistStateAsync(settled.state, nowElapsed, nowWall)
-                    scope.launch(Dispatchers.Main) { ensureForegroundServiceRunning() }
-                } else {
-                    repository.clearActiveTimerState()
+                    ensureForegroundServiceRunning()
                 }
             }
         }
@@ -262,7 +280,14 @@ class TimerEngineController(
     }
 
     private fun persistStateAsync(state: TimerRuntimeState, nowElapsed: Long, nowWall: Long) {
-        scope.launch(Dispatchers.IO) {
+        enqueueWrite {
+            val log = state.completedWorkout(nowWall)
+            if (log != null) {
+                if (completedLog?.first != state.taskId) {
+                    completedLog = state.taskId to repository.finishWorkout(log)
+                }
+                return@enqueueWrite
+            }
             val entity = ActiveTimerStateEntity.fromRuntimeState(state, nowElapsed, nowWall)
             if (entity != null) {
                 repository.saveActiveTimerState(entity)

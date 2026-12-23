@@ -115,8 +115,8 @@ fun SettingsScreen(
         ) {
             Text(
                 text = "设置",
-                fontSize = 26.sp,
-                fontWeight = FontWeight.Bold,
+                fontSize = 23.sp,
+                fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onBackground,
                 modifier = Modifier.padding(start = 2.dp, top = 16.dp, bottom = 2.dp),
             )
@@ -138,7 +138,7 @@ fun SettingsScreen(
             }
 
             // 2. Alarm defaults
-            SettingsGroupCard("周期闹钟默认配置") {
+            SettingsGroupCard("新建提醒") {
                 ClickableSettingRow(
                     title = "默认闹钟铃声",
                     value = ringtoneTitle,
@@ -178,7 +178,7 @@ fun SettingsScreen(
             }
 
             // 3. Timer defaults
-            SettingsGroupCard("间歇计时默认配置") {
+            SettingsGroupCard("新建计时") {
                 ClickableSettingRow(
                     title = "默认准备时间",
                     value = "${settings.defaultPrepareSec} 秒",
@@ -221,7 +221,7 @@ fun SettingsScreen(
             }
 
             // 4. Permissions & Reliability
-            SettingsGroupCard("权限与运行保障") {
+            SettingsGroupCard("提醒权限") {
                 PermissionRow(
                     title = "通知权限",
                     subtitle = "用于锁屏闹钟与后台计时进度",
@@ -262,7 +262,7 @@ fun SettingsScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 12.dp),
+                        .padding(vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Surface(
@@ -394,14 +394,14 @@ private fun SettingsGroupCard(
     title: String,
     content: @Composable () -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
             text = title,
             style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 6.dp),
+            modifier = Modifier.padding(top = 6.dp),
         )
-        TickCard(contentPadding = PaddingValues(horizontal = 18.dp, vertical = 4.dp)) {
+        TickCard(contentPadding = PaddingValues(vertical = 2.dp)) {
             content()
         }
     }
@@ -417,7 +417,7 @@ private fun SwitchSettingRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 12.dp),
+            .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {

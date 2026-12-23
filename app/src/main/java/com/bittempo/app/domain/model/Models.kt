@@ -25,8 +25,8 @@ enum class AudioFocusMode(val key: String, val label: String, val description: S
 }
 
 enum class BottomTab(val route: String, val label: String) {
-    ALARMS("alarms", "周期闹钟"),
-    TIMERS("timers", "间歇计时"),
+    ALARMS("alarms", "提醒"),
+    TIMERS("timers", "计时"),
     CALENDAR("calendar", "日历"),
     SETTINGS("settings", "设置");
 
@@ -289,6 +289,9 @@ data class TimerRuntimeState(
 
     val isActive: Boolean
         get() = snapshot != null && phase.isActiveTask
+
+    val hasTimerEntry: Boolean
+        get() = isActive || (phase == TimerPhase.FINISHED && snapshot?.isWorkout == true)
 }
 
 data class WorkoutLog(

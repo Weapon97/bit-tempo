@@ -10,6 +10,7 @@ import com.bittempo.app.domain.alarm.AlarmScheduleCalculator
 import com.bittempo.app.domain.model.PeriodicAlarm
 import com.bittempo.app.domain.model.RingingAlarmItem
 import com.bittempo.app.domain.model.TimerPreset
+import com.bittempo.app.domain.model.WorkoutFeedback
 import com.bittempo.app.domain.model.WorkoutLog
 import com.bittempo.app.system.AlarmScheduler
 import kotlinx.coroutines.flow.Flow
@@ -365,6 +366,16 @@ class BitTempoRepository(
     suspend fun saveActiveTimerState(entity: ActiveTimerStateEntity) = activeTimerDao.save(entity)
 
     suspend fun clearActiveTimerState() = activeTimerDao.clear()
+
+    // A launch can recover the active task or see its log, never both.
+    suspend fun finishWorkout(log: WorkoutLog): Long = db.withTransaction {
+        activeTimerDao.clear()
+        addWorkoutLog(log)
+    }
+
+    suspend fun updateWorkoutResult(id: Long, reps: Int?, feedback: WorkoutFeedback?) {
+        workoutLogDao.updateResult(id, reps, feedback?.name)
+    }
 
     suspend fun addWorkoutLog(log: WorkoutLog): Long {
         val cleaned = log.copy(

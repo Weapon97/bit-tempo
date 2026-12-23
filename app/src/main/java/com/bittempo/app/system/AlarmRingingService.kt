@@ -303,7 +303,7 @@ class AlarmRingingService : Service() {
             else -> "${primary.intervalLabel} · 点击查看提醒"
         }
 
-        val dismissAction = NotificationCompat.Action.Builder(0, "关闭闹钟", dismissPi)
+        val dismissAction = NotificationCompat.Action.Builder(0, "关闭本次", dismissPi)
             .setAuthenticationRequired(false)
             .build()
 

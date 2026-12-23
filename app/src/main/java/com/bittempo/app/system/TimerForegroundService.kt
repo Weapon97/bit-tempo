@@ -141,7 +141,7 @@ class TimerForegroundService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-        val isFreeRepsWork = snap != null && snap.isFreeRepsMode && state.phase == TimerPhase.WORK
+        val isFreeRepsWork = snap != null && snap.isFreeRepsMode && state.effectivePhase == TimerPhase.WORK
         val phaseName = when (state.phase) {
             TimerPhase.PREPARE -> "准备"
             TimerPhase.WORK -> if (isFreeRepsWork) "自由按次" else (snap?.effectiveWorkLabel ?: "动作")
@@ -153,10 +153,10 @@ class TimerForegroundService : Service() {
         val setText = snap?.let { "第 ${state.currentSet}/${it.sets} 组" } ?: ""
         val title: String
         val content: String
-        if (isFreeRepsWork && snap != null) {
+        if (isFreeRepsWork) {
             val elapsedText = TimerEngineMath.formatClock(state.elapsedInPhaseMs / 1000L)
             title = "${snap.presetName} · 目标 ${snap.targetReps} 次"
-            content = "$setText · 已用 $elapsedText · 自由按次"
+            content = "$setText · 已用 $elapsedText · $phaseName"
         } else {
             val displaySec = TimerEngineMath.displaySeconds(state.remainingMs).toLong()
             val timeText = TimerEngineMath.formatClock(displaySec)
@@ -182,14 +182,14 @@ class TimerForegroundService : Service() {
             .setContentIntent(openPi)
 
         if (state.phase.isRunning) {
-            if (isFreeRepsWork && snap != null) {
+            if (isFreeRepsWork) {
                 val completePi = PendingIntent.getService(
                     this,
                     7004,
                     Intent(this, TimerForegroundService::class.java).apply { action = ACTION_COMPLETE_SET },
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
                 )
-                val completeLabel = if (state.currentSet >= snap.sets) "完成训练" else "完成本组"
+                val completeLabel = if (state.currentSet >= snap.sets && snap.cooldownSec == 0) "完成训练" else "完成本组"
                 builder.addAction(0, completeLabel, completePi)
             }
             val pausePi = PendingIntent.getService(

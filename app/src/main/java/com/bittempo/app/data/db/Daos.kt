@@ -90,6 +90,9 @@ interface WorkoutLogDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(entity: WorkoutLogEntity): Long
 
+    @Query("UPDATE workout_logs SET actualTotalReps = :reps, feedback = COALESCE(:feedback, feedback) WHERE id = :id AND isManual = 0")
+    suspend fun updateResult(id: Long, reps: Int?, feedback: String?)
+
     @Query("DELETE FROM workout_logs WHERE id = :id")
     suspend fun deleteById(id: Long)
 }

@@ -200,7 +200,7 @@ private fun RingingScreenContent(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF1C1714))
+            .background(Color(0xFF141820))
             .safeDrawingPadding(),
     ) {
         Column(
@@ -262,7 +262,7 @@ private fun RingingAlarmCard(
             .then(
                 if (compact) {
                     Modifier
-                        .background(Color(0xFF2A231E), RoundedCornerShape(24.dp))
+                        .background(Color(0xFF222937), RoundedCornerShape(14.dp))
                         .padding(20.dp)
                 } else {
                     Modifier.padding(top = 24.dp)
@@ -310,8 +310,8 @@ private fun RingingAlarmCard(
             Spacer(Modifier.height(24.dp))
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(22.dp),
-                color = Color(0xFF2A231E),
+                shape = RoundedCornerShape(12.dp),
+                color = Color(0xFF222937),
             ) {
                 Column(
                     modifier = Modifier
@@ -332,18 +332,18 @@ private fun RingingAlarmCard(
                     } + if (preset.cooldownSec > 0) " + 冷身 ${TimerEngineMath.formatDurationChinese(preset.cooldownSec.toLong())}" else ""
                     Text(
                         text = specLine,
-                        color = Color(0xFFD6CFC7),
+                        color = Color(0xFFCBD5E1),
                         style = MaterialTheme.typography.bodyLarge,
                         textAlign = TextAlign.Center,
                     )
                     val durationLine = if (preset.isFreeRepsMode) {
-                        "预计休息 ${TimerEngineMath.formatDurationChinese(preset.totalDurationSec)}（动作不限时）"
+                        "组间休息共 ${TimerEngineMath.formatDurationChinese(preset.totalRestSec)}（动作不限时）"
                     } else {
                         "预计 ${TimerEngineMath.formatDurationChinese(preset.totalDurationSec)}（${TimerEngineMath.formatClock(preset.totalDurationSec)}）"
                     }
                     Text(
                         text = durationLine,
-                        color = Color(0xFFFF8F5C),
+                        color = Color(0xFFA9C2FF),
                         style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
                     )
                 }
@@ -354,9 +354,9 @@ private fun RingingAlarmCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(58.dp),
-                shape = RoundedCornerShape(24.dp),
+                shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = BrandColors.Orange,
+                    containerColor = BrandColors.Blue,
                     contentColor = Color.White,
                 ),
             ) {
@@ -386,13 +386,13 @@ private fun RingingAlarmCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(56.dp),
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(14.dp),
             colors = ButtonDefaults.buttonColors(
                 containerColor = Color(0xFFDC2626),
                 contentColor = Color.White,
             ),
         ) {
-            Text("关闭闹钟", fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            Text("关闭本次提醒", fontSize = 17.sp, fontWeight = FontWeight.Bold)
         }
     }
 }

@@ -29,17 +29,15 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.bittempo.app.data.prefs.AppSettings
 import com.bittempo.app.domain.alarm.AlarmScheduleCalculator
 import com.bittempo.app.domain.model.BottomTab
 import com.bittempo.app.domain.model.TaskType
 import com.bittempo.app.domain.model.TimerPreset
-import com.bittempo.app.domain.model.WorkoutLog
-import com.bittempo.app.domain.timer.TimerEngineMath
 import com.bittempo.app.system.PermissionStatusChecker
 import com.bittempo.app.ui.alarms.AlarmDraft
 import com.bittempo.app.ui.alarms.AlarmEditorScreen
@@ -54,7 +52,6 @@ import com.bittempo.app.ui.timers.TimerExecutionScreen
 import com.bittempo.app.ui.timers.TimerListScreen
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import java.time.LocalDate
 
 private sealed interface Screen {
     data object MainTabs : Screen
@@ -209,7 +206,7 @@ private fun BitTempoRoot(
 
     BitTempoTheme(themeMode = settings.themeMode) {
         when (currentScreen) {
-            Screen.MainTabs -> {
+            Screen.MainTabs, Screen.AlarmEditor -> {
                 Scaffold(
                     containerColor = MaterialTheme.colorScheme.background,
                     bottomBar = {
@@ -371,46 +368,6 @@ private fun BitTempoRoot(
                 }
             }
 
-            Screen.AlarmEditor -> {
-                AlarmEditorScreen(
-                    draft = alarmDraft,
-                    presets = presets,
-                    linkedPreset = alarmDraft.timerPresetId?.let { presetsById[it] },
-                    use24Hour = settings.use24Hour,
-                    defaultSnoozeMinutes = settings.defaultSnoozeMinutes,
-                    onDraftChange = { alarmDraft = it },
-                    onCreateNewPresetFromSheet = {
-                        pushScreen(
-                            Screen.TimerEditor(
-                                presetId = null,
-                                fromPicker = true,
-                                initialTaskType = alarmDraft.taskType,
-                            )
-                        )
-                    },
-                    onCancel = { popScreen() },
-                    onSave = { domainAlarm ->
-                        requestNotificationPermissionIfNeeded()
-                        scope.launch {
-                            val res = app.repository.saveAlarm(domainAlarm)
-                            popScreen()
-                            if (domainAlarm.enabled && res.nextTriggerAt != null) {
-                                val rel = AlarmScheduleCalculator.formatRelativeRemaining(
-                                    res.nextTriggerAt,
-                                    System.currentTimeMillis(),
-                                )
-                                val msg = if (res.scheduledSuccessfully) {
-                                    "闹钟已设置，将在 $rel 后响铃"
-                                } else {
-                                    "闹钟已保存，但精确闹钟权限未授予，请前往设置授权"
-                                }
-                                alarmSnackbarHostState.showSnackbar(msg)
-                            }
-                        }
-                    },
-                )
-            }
-
             is Screen.TimerEditor -> {
                 val existing = currentScreen.presetId?.let { presetsById[it] }
                 TimerEditorScreen(
@@ -448,7 +405,7 @@ private fun BitTempoRoot(
                     if (snap == null) {
                         emptyList()
                     } else if (snap.sourceAlarmId != null) {
-                        alarms.filter { it.id == snap.sourceAlarmId && it.enabled }
+                        alarms.filter { it.id == snap.sourceAlarmId && it.timerPresetId == snap.presetId && it.enabled }
                     } else {
                         alarms.filter { it.timerPresetId == snap.presetId && it.enabled }
                     }
@@ -480,61 +437,60 @@ private fun BitTempoRoot(
                     onCompleteFreeRepsSet = {
                         app.timerController.completeCurrentSet()
                     },
-                    onApplyWorkoutFeedback = { updatedPreset, postponeAlarmIds, feedback, actualTotalReps, message ->
-                        scope.launch {
-                            app.repository.applyWorkoutProgression(updatedPreset, postponeAlarmIds)
-                            val totalSec = TimerEngineMath.actualTotalDurationSec(runtimeTimerState)
-                            snap?.let { s ->
-                                app.repository.addWorkoutLog(
-                                    WorkoutLog(
-                                        presetId = s.presetId.takeIf { it > 0L },
-                                        presetName = s.presetName,
-                                        date = LocalDate.now(),
-                                        completedAtWallMs = System.currentTimeMillis(),
-                                        exerciseMode = s.exerciseMode,
-                                        completedSets = s.sets,
-                                        targetValue = if (s.isRepsMode) s.targetReps else s.workSec,
-                                        actualTotalReps = actualTotalReps,
-                                        totalDurationSec = totalSec,
-                                        feedback = feedback,
-                                        isManual = false,
-                                    )
-                                )
-                            }
-                            app.timerController.stopAndClear()
+                    onApplyWorkoutFeedback = { updatedPreset, postponeAlarmIds, feedback, message ->
+                        if (app.timerController.confirmWorkout(runtimeTimerState.taskId, feedback)) {
                             selectedTab = BottomTab.TIMERS
                             backStack = listOf(Screen.MainTabs)
-                            timerSnackbarHostState.showSnackbar("$message · 已自动打卡")
-                        }
-                    },
-                    onSkipAndFinishWorkout = { actualTotalReps ->
-                        scope.launch {
-                            val totalSec = TimerEngineMath.actualTotalDurationSec(runtimeTimerState)
-                            snap?.let { s ->
-                                app.repository.addWorkoutLog(
-                                    WorkoutLog(
-                                        presetId = s.presetId.takeIf { it > 0L },
-                                        presetName = s.presetName,
-                                        date = LocalDate.now(),
-                                        completedAtWallMs = System.currentTimeMillis(),
-                                        exerciseMode = s.exerciseMode,
-                                        completedSets = s.sets,
-                                        targetValue = if (s.isRepsMode) s.targetReps else s.workSec,
-                                        actualTotalReps = actualTotalReps,
-                                        totalDurationSec = totalSec,
-                                        feedback = null,
-                                        isManual = false,
-                                    )
-                                )
+                            scope.launch {
+                                app.repository.applyWorkoutProgression(updatedPreset, postponeAlarmIds)
+                                timerSnackbarHostState.showSnackbar(message)
                             }
-                            app.timerController.stopAndClear()
-                            selectedTab = BottomTab.TIMERS
-                            backStack = listOf(Screen.MainTabs)
-                            timerSnackbarHostState.showSnackbar("本次训练已自动记录到训练日历")
                         }
                     },
                 )
             }
+        }
+
+        if (currentScreen == Screen.AlarmEditor) {
+            AlarmEditorScreen(
+                draft = alarmDraft,
+                original = alarms.firstOrNull { it.id == alarmDraft.id },
+                presets = presets,
+                linkedPreset = alarmDraft.timerPresetId?.let { presetsById[it] },
+                use24Hour = settings.use24Hour,
+                defaultSnoozeMinutes = settings.defaultSnoozeMinutes,
+                onDraftChange = { alarmDraft = it },
+                onCreateNewPresetFromSheet = {
+                    pushScreen(
+                        Screen.TimerEditor(
+                            presetId = null,
+                            fromPicker = true,
+                            initialTaskType = alarmDraft.taskType,
+                        )
+                    )
+                },
+                onCancel = { popScreen() },
+                onSave = { domainAlarm ->
+                    requestNotificationPermissionIfNeeded()
+                    scope.launch {
+                        val res = app.repository.saveAlarm(domainAlarm)
+                        popScreen()
+                        if (domainAlarm.enabled && res.nextTriggerAt != null) {
+                            val rel = AlarmScheduleCalculator.formatRelativeRemaining(
+                                res.nextTriggerAt,
+                                System.currentTimeMillis(),
+                            )
+                            val msg = if (res.scheduledSuccessfully) {
+                                "闹钟已设置，将在 $rel 后响铃"
+                            } else {
+                                "闹钟已保存，但精确闹钟权限未授予，请前往设置授权"
+                            }
+                            val host = if (selectedTab == BottomTab.TIMERS) timerSnackbarHostState else alarmSnackbarHostState
+                            host.showSnackbar(msg)
+                        }
+                    }
+                },
+            )
         }
 
         pendingConflictPreset?.let { newPreset ->

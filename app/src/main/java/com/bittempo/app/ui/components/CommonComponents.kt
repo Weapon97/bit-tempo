@@ -54,24 +54,33 @@ fun ActiveTimerBanner(
     modifier: Modifier = Modifier,
 ) {
     val snap = runtimeState.snapshot ?: return
-    if (!runtimeState.phase.isActiveTask) return
+    if (!runtimeState.hasTimerEntry) return
 
     val phaseText = when (runtimeState.phase) {
         TimerPhase.PREPARE -> "准备中"
-        TimerPhase.WORK -> "${snap.effectiveWorkLabel}中"
+        TimerPhase.WORK -> if (snap.isFreeRepsMode) "自由按次" else if (!snap.isWorkout && snap.sets == 1) "计时中" else "${snap.effectiveWorkLabel}中"
         TimerPhase.REST -> "${snap.effectiveRestLabel}中"
         TimerPhase.COOLDOWN -> "冷身中"
         TimerPhase.PAUSED -> "已暂停"
+        TimerPhase.FINISHED -> "训练完成"
         else -> ""
     }
-    val clock = TimerEngineMath.formatClock(TimerEngineMath.displaySeconds(runtimeState.remainingMs).toLong())
+    val detail = when {
+        runtimeState.phase == TimerPhase.FINISHED -> "查看结果与调整下次目标"
+        runtimeState.effectivePhase == TimerPhase.WORK && snap.isFreeRepsMode ->
+            "第 ${runtimeState.currentSet}/${snap.sets} 组 · 已用 ${TimerEngineMath.formatClock(runtimeState.elapsedInPhaseMs / 1000L)}"
+        else -> {
+            val clock = TimerEngineMath.formatClock(TimerEngineMath.displaySeconds(runtimeState.remainingMs).toLong())
+            if (snap.sets == 1) "剩余 $clock" else "第 ${runtimeState.currentSet}/${snap.sets} 组 · 剩余 $clock"
+        }
+    }
 
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
+            .clip(RoundedCornerShape(10.dp))
             .clickable(onClick = onReturnToTimer),
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(10.dp),
         color = MaterialTheme.colorScheme.primaryContainer,
     ) {
         Row(
@@ -91,7 +100,7 @@ fun ActiveTimerBanner(
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                 )
                 Text(
-                    text = "第 ${runtimeState.currentSet}/${snap.sets} 组 · 剩余 $clock · 点击返回",
+                    text = detail,
                     style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
                     color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
                 )
@@ -115,7 +124,7 @@ fun TimerConflictDialog(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("正在进行（或已暂停）：「$currentTaskName」")
                 Text(
-                    text = "首版同时仅支持运行一个计时任务。你可以返回当前计时，或结束旧任务并开始「$newTaskName」。",
+                    text = "你可以返回当前计时，或结束旧任务并开始「$newTaskName」。",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

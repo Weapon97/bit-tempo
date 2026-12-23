@@ -1,7 +1,6 @@
 package com.bittempo.app.ui.alarms
 
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -9,10 +8,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -21,14 +18,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.MoreHoriz
-import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -49,36 +46,28 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.bittempo.app.R
 import com.bittempo.app.domain.alarm.AlarmScheduleCalculator
 import com.bittempo.app.domain.alarm.EffectiveSchedule
 import com.bittempo.app.domain.model.PeriodicAlarm
 import com.bittempo.app.domain.model.TaskType
 import com.bittempo.app.domain.model.TimerPreset
 import com.bittempo.app.domain.model.TimerRuntimeState
-import com.bittempo.app.domain.timer.TimerEngineMath
 import com.bittempo.app.domain.workout.WorkoutProgressionEngine
 import com.bittempo.app.system.PermissionHealth
 import com.bittempo.app.ui.components.ActiveTimerBanner
-import com.bittempo.app.ui.components.ModeFilterRow
-import com.bittempo.app.ui.components.OrangeFab
-import com.bittempo.app.ui.components.TaskModeBadge
-import com.bittempo.app.ui.components.TickCard
+import com.bittempo.app.ui.components.AddButton
+import com.bittempo.app.ui.components.EmptyListHint
+import com.bittempo.app.ui.components.ListHeader
+import com.bittempo.app.ui.components.SectionLabel
+import com.bittempo.app.ui.components.SwipeActions
 import com.bittempo.app.ui.components.TickSwitch
-import com.bittempo.app.ui.theme.ModeColors
-import androidx.compose.ui.graphics.luminance
-import kotlinx.coroutines.delay
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlinx.coroutines.delay
 
 private data class AlarmDisplayItem(
     val alarm: PeriodicAlarm,
@@ -142,182 +131,67 @@ fun AlarmListScreen(
     }
 
     var selectedFilter by remember { mutableStateOf<TaskType?>(null) }
-    val showFilterRow = alarms.size >= 2 || displayItems.any { it.alarm.effectiveTaskType(it.linkedPreset) == TaskType.WORKOUT }
     val filteredItems = remember(displayItems, selectedFilter) {
         if (selectedFilter == null) displayItems
         else displayItems.filter { it.alarm.effectiveTaskType(it.linkedPreset) == selectedFilter }
     }
 
-    val nearestTrigger = remember(displayItems) {
-        displayItems.firstOrNull { it.alarm.enabled }?.effective?.triggerAtMillis
-    }
-
+    val today = nowInstant.atZone(zone).toLocalDate()
+    val groups = filteredItems.groupBy { it.effective?.triggerDateTime?.toLocalDate() }
+    val nearest = filteredItems.firstOrNull()?.effective?.triggerAtMillis
     var alarmPendingDelete by remember { mutableStateOf<PeriodicAlarm?>(null) }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         floatingActionButton = {
-            if (alarms.isNotEmpty()) {
-                OrangeFab(
-                    onClick = onCreateAlarm,
-                    contentDescription = "新建闹钟",
-                )
-            }
+            if (alarms.isNotEmpty()) AddButton(onCreateAlarm, "新建提醒")
         },
     ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .padding(bottom = innerPadding.calculateBottomPadding()),
-        ) {
-            // TickTick-style airy minimal header
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 22.dp, end = 22.dp, top = 16.dp, bottom = 10.dp),
-            ) {
-                Text(
-                    text = "周期闹钟",
-                    fontSize = 26.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onBackground,
-                )
-                if (alarms.isNotEmpty()) {
-                    Spacer(Modifier.height(4.dp))
-                    val headerText = if (nearestTrigger != null) {
-                        "距下次响铃 ${AlarmScheduleCalculator.formatRelativeRemaining(nearestTrigger, nowMillis)}"
-                    } else {
-                        "暂无已开启的闹钟"
-                    }
-                    Text(
-                        text = headerText,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (nearestTrigger != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+        Column(Modifier.fillMaxSize().statusBarsPadding().padding(bottom = innerPadding.calculateBottomPadding())) {
+            ListHeader(
+                title = "提醒",
+                subtitle = when {
+                    nearest != null -> "下次提醒 · ${AlarmScheduleCalculator.formatRelativeRemaining(nearest, nowMillis)}后"
+                    filteredItems.isNotEmpty() -> "暂无已开启的提醒"
+                    else -> null
+                },
+                showFilter = alarms.size > 1 || alarms.any { it.effectiveTaskType(presetsById[it.timerPresetId]) == TaskType.WORKOUT },
+                selected = selectedFilter,
+                onSelect = { selectedFilter = it },
+            )
+            if (runtimeTimerState.hasTimerEntry) {
+                ActiveTimerBanner(runtimeTimerState, onReturnToActiveTimer, Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
             }
-
-            if (runtimeTimerState.isActive) {
-                ActiveTimerBanner(
-                    runtimeState = runtimeTimerState,
-                    onReturnToTimer = onReturnToActiveTimer,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
-                )
+            if (permissionHealth.hasAlarmSchedulingIssue && alarms.any { it.enabled }) {
+                PermissionWarningBanner(permissionHealth, onOpenPermissions, Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
             }
-
-            if (permissionHealth.hasAlarmSchedulingIssue) {
-                PermissionWarningBanner(
-                    permissionHealth = permissionHealth,
-                    onFix = onOpenPermissions,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
-                )
-            }
-
-            if (alarms.isNotEmpty() && showFilterRow) {
-                ModeFilterRow(
-                    selected = selectedFilter,
-                    onSelect = { selectedFilter = it },
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
-                )
-            }
-
             if (alarms.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 36.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
-                    ) {
-                        Surface(
-                            modifier = Modifier
-                                .size(86.dp)
-                                .shadow(
-                                    elevation = 8.dp,
-                                    shape = RoundedCornerShape(26.dp),
-                                    ambientColor = Color(0x18B88D5E),
-                                    spotColor = Color(0x20B88D5E),
-                                ),
-                            shape = RoundedCornerShape(26.dp),
-                            color = MaterialTheme.colorScheme.surface,
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Image(
-                                    painter = painterResource(id = R.drawable.ic_bittempo_logo),
-                                    contentDescription = "BitTempo",
-                                    modifier = Modifier.size(60.dp),
-                                )
-                            }
-                        }
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = "还没有周期闹钟",
-                            style = MaterialTheme.typography.titleLarge,
-                        )
-                        Text(
-                            text = "按固定天数循环提醒，如每 2 天吊单杠、每 3 天浇花，支持临时跳过而不打乱节奏",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        Button(
-                            onClick = onCreateAlarm,
-                            shape = RoundedCornerShape(26.dp),
-                            contentPadding = PaddingValues(horizontal = 28.dp, vertical = 14.dp),
-                        ) {
-                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(20.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("新建闹钟", fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-                }
+                EmptyListHint(Icons.Default.Alarm, "添加第一条提醒，比如每 3 天浇花", "＋ 新建提醒", onCreateAlarm)
             } else if (filteredItems.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 36.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Text(
-                            text = "暂无${selectedFilter?.label ?: ""}闹钟",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        TextButton(onClick = { selectedFilter = null }) {
-                            Text("查看全部")
-                        }
-                    }
-                }
+                EmptyListHint(Icons.Default.Alarm, "暂无${selectedFilter?.label}提醒", "查看全部") { selectedFilter = null }
             } else {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 92.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    items(filteredItems, key = { it.alarm.id }) { item ->
-                        AlarmCard(
-                            item = item,
-                            use24Hour = use24Hour,
-                            refYear = refYear,
-                            hasSchedulingIssue = permissionHealth.hasAlarmSchedulingIssue && item.alarm.enabled,
-                            onEdit = { onEditAlarm(item.alarm.id) },
-                            onToggle = { enabled -> onToggleAlarm(item.alarm.id, enabled) },
-                            onSkipNext = { onSkipNext(item.alarm.id) },
-                            onUndoSkip = { onUndoSkip(item.alarm.id) },
-                            onDeleteRequest = { alarmPendingDelete = item.alarm },
-                            onOpenLinkedPreset = { presetId -> onOpenLinkedPreset(presetId) },
-                            onFixPermission = onOpenPermissions,
-                        )
+                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
+                    groups.forEach { (date, entries) ->
+                        item(key = "day-$date") {
+                            SectionLabel(when (date) {
+                                null -> "已关闭"
+                                today -> "今天"
+                                today.plusDays(1) -> "明天"
+                                else -> AlarmScheduleCalculator.formatShortDate(date, refYear)
+                            })
+                        }
+                        items(entries, key = { it.alarm.id }) { entry ->
+                            val id = entry.alarm.id
+                            AlarmRow(
+                                item = entry, use24Hour = use24Hour, refYear = refYear,
+                                onEdit = { onEditAlarm(id) },
+                                onToggle = { onToggleAlarm(id, it) },
+                                onSkip = { if (entry.effective?.activeSkippedDate == null) onSkipNext(id) else onUndoSkip(id) },
+                                onDelete = { alarmPendingDelete = entry.alarm },
+                                onOpenLinkedPreset = onOpenLinkedPreset,
+                            )
+                        }
                     }
                 }
             }
@@ -327,10 +201,10 @@ fun AlarmListScreen(
     alarmPendingDelete?.let { target ->
         AlertDialog(
             onDismissRequest = { alarmPendingDelete = null },
-            title = { Text("删除闹钟") },
+            title = { Text("删除提醒") },
             text = {
                 val extra = if (target.timerPresetId != null) "\n已关联的计时器预设会被保留。" else ""
-                Text("确定删除「${target.name}」吗？删除后将取消该闹钟的全部提醒调度。$extra")
+                Text("确定删除「${target.name}」吗？删除后将取消该闹钟的全部提醒。$extra")
             },
             confirmButton = {
                 Button(
@@ -363,275 +237,94 @@ private fun PermissionWarningBanner(
         else -> "部分提醒权限受限"
     }
     Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .clickable(onClick = onFix),
+        modifier = modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable(onClick = onFix),
         color = MaterialTheme.colorScheme.errorContainer,
-        shape = RoundedCornerShape(18.dp),
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Icon(
-                imageVector = Icons.Default.Warning,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onErrorContainer,
-                modifier = Modifier.size(20.dp),
-            )
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "调度权限受限",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onErrorContainer,
-                )
-                Text(
-                    text = "$reason，点此前往开启",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.85f),
-                )
-            }
+        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Default.Warning, null, Modifier.size(18.dp))
+            Text(reason, Modifier.weight(1f).padding(horizontal = 8.dp), style = MaterialTheme.typography.bodyMedium)
+            Text("去设置", style = MaterialTheme.typography.labelLarge)
         }
     }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun AlarmCard(
+private fun AlarmRow(
     item: AlarmDisplayItem,
     use24Hour: Boolean,
     refYear: Int,
-    hasSchedulingIssue: Boolean,
     onEdit: () -> Unit,
     onToggle: (Boolean) -> Unit,
-    onSkipNext: () -> Unit,
-    onUndoSkip: () -> Unit,
-    onDeleteRequest: () -> Unit,
+    onSkip: () -> Unit,
+    onDelete: () -> Unit,
     onOpenLinkedPreset: (Long) -> Unit,
-    onFixPermission: () -> Unit,
 ) {
     val alarm = item.alarm
-    val effectiveMode = alarm.effectiveTaskType(item.linkedPreset)
-    val isWorkout = effectiveMode == TaskType.WORKOUT
-    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    var menuExpanded by remember { mutableStateOf(false) }
-
-    TickCard(
-        modifier = Modifier
-            .alpha(if (alarm.enabled) 1f else 0.56f)
-            .clip(RoundedCornerShape(20.dp))
-            .combinedClickable(
-                onClick = onEdit,
-                onLongClick = { menuExpanded = true },
-            ),
-        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 16.dp),
-    ) {
+    val skipped = item.effective?.activeSkippedDate
+    val snoozing = item.effective?.isSnooze == true
+    val skipLabel = when {
+        !alarm.enabled || snoozing -> null
+        skipped != null -> "撤销跳过"
+        else -> "跳过下次"
+    }
+    var expanded by remember { mutableStateOf(false) }
+    SwipeActions(onDelete, skipLabel, onSkip) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            Modifier.fillMaxWidth().combinedClickable(onClick = onEdit, onLongClick = { expanded = true })
+                .padding(start = 20.dp, end = 2.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Text(
-                    text = AlarmScheduleCalculator.formatTime(alarm.alarmTime, use24Hour),
-                    style = MaterialTheme.typography.headlineLarge.copy(
-                        fontSize = 36.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFeatureSettings = "tnum",
-                    ),
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                TaskModeBadge(taskType = effectiveMode)
-            }
-            TickSwitch(
-                checked = alarm.enabled,
-                onCheckedChange = onToggle,
-            )
-        }
-
-        Spacer(Modifier.height(4.dp))
-        val intervalText = AlarmScheduleCalculator.formatIntervalLabel(alarm.intervalDays)
-        val subtitleLine = if (isWorkout && item.linkedPreset != null) {
-            "${alarm.name} · ${WorkoutProgressionEngine.formatTargetSummary(item.linkedPreset)} · $intervalText"
-        } else {
-            "${alarm.name} · $intervalText"
-        }
-        Text(
-            text = subtitleLine,
-            style = MaterialTheme.typography.titleMedium.copy(
-                fontSize = 15.sp,
-                fontFeatureSettings = "tnum",
-            ),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-
-        if (alarm.remark.isNotBlank()) {
-            Spacer(Modifier.height(2.dp))
+            val time = item.effective?.triggerDateTime?.toLocalTime() ?: alarm.alarmTime
+            val dim = if (alarm.enabled) 1f else 0.55f
             Text(
-                text = alarm.remark,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                AlarmScheduleCalculator.formatTime(time, use24Hour),
+                modifier = Modifier.width(if (use24Hour) 76.dp else 94.dp).alpha(dim),
+                fontSize = if (use24Hour) 21.sp else 16.sp,
+                style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
             )
-        }
-
-        if (alarm.enabled && item.effective != null) {
-            Spacer(Modifier.height(3.dp))
-            val nextText = if (item.effective.isSnooze) {
-                "稍后 ${AlarmScheduleCalculator.formatDateWithTime(item.effective.triggerDateTime, use24Hour, refYear)}"
-            } else {
-                "下次 ${AlarmScheduleCalculator.formatDateWithTime(item.effective.triggerDateTime, use24Hour, refYear)}"
-            }
-            Text(
-                text = nextText,
-                style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-
-        if (hasSchedulingIssue) {
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = "调度异常：点击修复权限",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.clickable(onClick = onFixPermission),
-            )
-        }
-
-        item.linkedPreset?.let { preset ->
-            val pillBg = if (preset.isWorkout) {
-                if (isDark) ModeColors.WorkoutBadgeBgDark else ModeColors.WorkoutBadgeBgLight
-            } else {
-                if (isDark) ModeColors.LifeBadgeBgDark else ModeColors.LifeBadgeBgLight
-            }
-            val pillFg = if (preset.isWorkout) {
-                if (isDark) ModeColors.WorkoutBadgeFgDark else ModeColors.WorkoutBadgeFgLight
-            } else {
-                if (isDark) ModeColors.LifeBadgeFgDark else ModeColors.LifeBadgeFgLight
-            }
-            val pillIconTint = if (preset.isWorkout) {
-                if (isDark) ModeColors.WorkoutAccentDark else ModeColors.WorkoutAccentLight
-            } else {
-                if (isDark) ModeColors.LifeAccentDark else ModeColors.LifeAccentLight
-            }
-            Spacer(Modifier.height(10.dp))
-            Surface(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .clickable { onOpenLinkedPreset(preset.id) },
-                shape = RoundedCornerShape(50),
-                color = pillBg,
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Timer,
-                        contentDescription = null,
-                        modifier = Modifier.size(14.dp),
-                        tint = pillIconTint,
-                    )
-                    Text(
-                        text = if (preset.isWorkout) {
-                            "${preset.name} · ${WorkoutProgressionEngine.formatTargetSummary(preset)}"
-                        } else {
-                            preset.name
-                        },
-                        style = MaterialTheme.typography.labelLarge.copy(
-                            fontSize = 13.sp,
-                            fontFeatureSettings = "tnum",
-                        ),
-                        color = pillFg,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-        }
-
-        Spacer(Modifier.height(6.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            val activeSkipped = item.effective?.activeSkippedDate
-            if (alarm.enabled) {
-                if (activeSkipped != null) {
-                    Surface(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .clickable(onClick = onUndoSkip),
-                        shape = RoundedCornerShape(50),
-                        color = MaterialTheme.colorScheme.tertiaryContainer,
-                    ) {
-                        Text(
-                            text = "已跳过 ${AlarmScheduleCalculator.formatShortDate(activeSkipped, refYear)} · 撤销",
-                            style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
-                            color = MaterialTheme.colorScheme.onTertiaryContainer,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-                        )
+            Column(Modifier.weight(1f).alpha(dim), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(alarm.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val details = buildList {
+                    if (snoozing) add("稍后提醒")
+                    add(if (alarm.intervalDays == 1) "每天" else "每 ${alarm.intervalDays} 天")
+                    item.linkedPreset?.let {
+                        add(if (it.isWorkout) WorkoutProgressionEngine.formatTargetSummary(it) else it.name)
                     }
-                } else {
-                    Text(
-                        text = "跳过下一次",
-                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable(onClick = onSkipNext)
-                            .padding(vertical = 6.dp, horizontal = 2.dp),
-                    )
-                }
-            } else {
+                }.joinToString(" · ")
                 Text(
-                    text = "已关闭",
-                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    details, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
-            }
-
-            Box {
-                IconButton(
-                    onClick = { menuExpanded = true },
-                    modifier = Modifier.size(36.dp),
-                ) {
-                    Icon(
-                        Icons.Default.MoreHoriz,
-                        contentDescription = "更多操作",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                if (skipped != null) {
+                    Text(
+                        "已跳过 ${AlarmScheduleCalculator.formatShortDate(skipped, refYear)} · 撤销",
+                        modifier = Modifier.clickable(onClick = onSkip).padding(vertical = 4.dp),
+                        color = MaterialTheme.colorScheme.primary, fontSize = 12.sp,
                     )
                 }
-                DropdownMenu(
-                    expanded = menuExpanded,
-                    onDismissRequest = { menuExpanded = false },
-                ) {
-                    DropdownMenuItem(
-                        text = { Text("编辑") },
-                        onClick = {
-                            menuExpanded = false
-                            onEdit()
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("删除", color = MaterialTheme.colorScheme.error) },
-                        onClick = {
-                            menuExpanded = false
-                            onDeleteRequest()
-                        },
-                    )
+            }
+            TickSwitch(alarm.enabled, onToggle)
+            Box {
+                IconButton(onClick = { expanded = true }) {
+                    Icon(Icons.Default.MoreHoriz, "更多操作", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
+                    DropdownMenuItem(text = { Text("编辑") }, onClick = { expanded = false; onEdit() })
+                    if (skipLabel != null) {
+                        DropdownMenuItem(text = { Text(skipLabel) }, onClick = { expanded = false; onSkip() })
+                    }
+                    item.linkedPreset?.let { preset ->
+                        DropdownMenuItem(text = { Text("查看计时 · ${preset.name}") }, onClick = {
+                            expanded = false
+                            onOpenLinkedPreset(preset.id)
+                        })
+                    }
+                    DropdownMenuItem(text = { Text("删除", color = MaterialTheme.colorScheme.error) },
+                        onClick = { expanded = false; onDelete() })
                 }
             }
         }
     }
+    HorizontalDivider(Modifier.padding(start = 20.dp), thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
 }

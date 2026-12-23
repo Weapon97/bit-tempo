@@ -161,7 +161,7 @@ object AlarmScheduleCalculator {
             intervalDays = alarm.intervalDays,
             now = now,
             zone = zone,
-            skipDate = null,
+            skipDate = alarm.skippedDate,
         ).toLocalDate()
         return nextNormalDate.plusDays(postponeDays.coerceAtLeast(1).toLong())
     }

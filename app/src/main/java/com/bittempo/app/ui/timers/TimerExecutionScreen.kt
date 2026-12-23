@@ -31,8 +31,6 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Remove
-import androidx.compose.material.icons.filled.Replay
-import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -53,15 +51,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -90,97 +85,21 @@ import java.time.ZoneId
 private data class PhaseAtmosphere(
     val canvasBg: Color,
     val accent: Color,
-    val badgeBg: Color,
-    val badgeFg: Color,
 )
 
 @Composable
 private fun rememberPhaseAtmosphere(phase: TimerPhase, darkTheme: Boolean): PhaseAtmosphere {
-    val target = if (!darkTheme) {
-        when (phase) {
-            TimerPhase.PREPARE -> PhaseAtmosphere(
-                canvasBg = Color(0xFFFEF8E6),
-                accent = Color(0xFFF59E0B),
-                badgeBg = Color(0xFFFEF0C7),
-                badgeFg = Color(0xFFB45309),
-            )
-            TimerPhase.WORK -> PhaseAtmosphere(
-                canvasBg = Color(0xFFFFF3EA),
-                accent = BrandColors.Orange,
-                badgeBg = Color(0xFFFFE6D8),
-                badgeFg = Color(0xFFC2410C),
-            )
-            TimerPhase.REST -> PhaseAtmosphere(
-                canvasBg = Color(0xFFEEF5FF),
-                accent = Color(0xFF2563EB),
-                badgeBg = Color(0xFFDBEAFE),
-                badgeFg = Color(0xFF1D4ED8),
-            )
-            TimerPhase.COOLDOWN -> PhaseAtmosphere(
-                canvasBg = Color(0xFFECFEFF),
-                accent = Color(0xFF0D9488),
-                badgeBg = Color(0xFFCCFBF1),
-                badgeFg = Color(0xFF0F766E),
-            )
-            TimerPhase.PAUSED, TimerPhase.IDLE -> PhaseAtmosphere(
-                canvasBg = Color(0xFFF5F2EC),
-                accent = Color(0xFF8C8883),
-                badgeBg = Color(0xFFE9E4DC),
-                badgeFg = Color(0xFF57534E),
-            )
-            TimerPhase.FINISHED -> PhaseAtmosphere(
-                canvasBg = Color(0xFFF0FAF3),
-                accent = Color(0xFF16A34A),
-                badgeBg = Color(0xFFDCFCE7),
-                badgeFg = Color(0xFF15803D),
-            )
-        }
-    } else {
-        when (phase) {
-            TimerPhase.PREPARE -> PhaseAtmosphere(
-                canvasBg = Color(0xFF211C13),
-                accent = Color(0xFFFBBF24),
-                badgeBg = Color(0xFF3B2E12),
-                badgeFg = Color(0xFFFDE68A),
-            )
-            TimerPhase.WORK -> PhaseAtmosphere(
-                canvasBg = Color(0xFF231712),
-                accent = Color(0xFFFF7A42),
-                badgeBg = Color(0xFF472110),
-                badgeFg = Color(0xFFFFD8C4),
-            )
-            TimerPhase.REST -> PhaseAtmosphere(
-                canvasBg = Color(0xFF131A24),
-                accent = Color(0xFF60A5FA),
-                badgeBg = Color(0xFF1B2E4B),
-                badgeFg = Color(0xFFBFDBFE),
-            )
-            TimerPhase.COOLDOWN -> PhaseAtmosphere(
-                canvasBg = Color(0xFF102022),
-                accent = Color(0xFF2DD4BF),
-                badgeBg = Color(0xFF134E4A),
-                badgeFg = Color(0xFF99F6E4),
-            )
-            TimerPhase.PAUSED, TimerPhase.IDLE -> PhaseAtmosphere(
-                canvasBg = Color(0xFF1B1917),
-                accent = Color(0xFFA8A29E),
-                badgeBg = Color(0xFF2E2A26),
-                badgeFg = Color(0xFFD6D3D1),
-            )
-            TimerPhase.FINISHED -> PhaseAtmosphere(
-                canvasBg = Color(0xFF132018),
-                accent = Color(0xFF4ADE80),
-                badgeBg = Color(0xFF173823),
-                badgeFg = Color(0xFFBBF7D0),
-            )
-        }
+    val scheme = MaterialTheme.colorScheme
+    val accent = when (phase) {
+        TimerPhase.PREPARE -> if (darkTheme) Color(0xFFFFC364) else Color(0xFFB46A0C)
+        TimerPhase.WORK -> scheme.primary
+        TimerPhase.REST -> if (darkTheme) Color(0xFF70DCCB) else Color(0xFF118277)
+        TimerPhase.COOLDOWN -> if (darkTheme) Color(0xFFC6ACFF) else Color(0xFF7654C4)
+        TimerPhase.FINISHED -> if (darkTheme) Color(0xFF6BDAA0) else Color(0xFF228457)
+        else -> scheme.onSurfaceVariant
     }
-
-    val canvasBg by animateColorAsState(target.canvasBg, tween(350), label = "canvasBg")
-    val accent by animateColorAsState(target.accent, tween(300), label = "accent")
-    val badgeBg by animateColorAsState(target.badgeBg, tween(300), label = "badgeBg")
-    val badgeFg by animateColorAsState(target.badgeFg, tween(300), label = "badgeFg")
-    return PhaseAtmosphere(canvasBg, accent, badgeBg, badgeFg)
+    val animatedAccent by animateColorAsState(accent, tween(300), label = "accent")
+    return PhaseAtmosphere(scheme.background, animatedAccent)
 }
 
 @Composable
@@ -198,8 +117,7 @@ fun TimerExecutionScreen(
     onNavigateBackToList: () -> Unit,
     onAdjustSetReps: (Int, Int) -> Unit = { _, _ -> },
     onCompleteFreeRepsSet: () -> Unit = {},
-    onApplyWorkoutFeedback: (TimerPreset, List<Long>, WorkoutFeedback, Int?, String) -> Unit = { _, _, _, _, _ -> },
-    onSkipAndFinishWorkout: (Int?) -> Unit = { _ -> },
+    onApplyWorkoutFeedback: (TimerPreset, List<Long>, WorkoutFeedback, String) -> Unit,
 ) {
     val context = LocalContext.current
     val activity = context as? Activity
@@ -234,23 +152,7 @@ fun TimerExecutionScreen(
     var showFinishConfirmDialog by remember { mutableStateOf(false) }
 
     BackHandler {
-        if (runtimeState.phase == TimerPhase.FINISHED) {
-            val snap = runtimeState.snapshot
-            if (snap != null && snap.isWorkout) {
-                val totalActual = if (snap.isRepsMode) {
-                    (1..snap.sets).sumOf { runtimeState.completedRepsBySet[it] ?: snap.targetReps }
-                } else {
-                    null
-                }
-                onSkipAndFinishWorkout(totalActual)
-            } else {
-                onStopAndExit()
-            }
-        } else if (runtimeState.phase == TimerPhase.IDLE) {
-            onStopAndExit()
-        } else {
-            onNavigateBackToList()
-        }
+        if (runtimeState.isActive) onNavigateBackToList() else onStopAndExit()
     }
 
     if (snapshot == null || runtimeState.phase == TimerPhase.IDLE) {
@@ -263,7 +165,7 @@ fun TimerExecutionScreen(
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("当前没有进行中的计时任务", style = MaterialTheme.typography.titleLarge)
-                Button(onClick = onNavigateBackToList, shape = RoundedCornerShape(24.dp)) {
+                Button(onClick = onNavigateBackToList, shape = RoundedCornerShape(12.dp)) {
                     Text("返回列表")
                 }
             }
@@ -296,7 +198,7 @@ fun TimerExecutionScreen(
                     onAdjustSetReps = onAdjustSetReps,
                     onApplyFeedback = onApplyWorkoutFeedback,
                     onRestart = onRestartFinished,
-                    onBackToList = onSkipAndFinishWorkout,
+                    onBackToList = onStopAndExit,
                 )
             } else {
                 FinishedContent(
@@ -432,6 +334,7 @@ private fun ActiveExecutionContent(
         0f
     }
 
+    val simple = !snapshot.isWorkout && snapshot.sets == 1
     val phaseTitle = when (runtimeState.phase) {
         TimerPhase.PREPARE -> if (snapshot.prepareSec >= 60) "热身准备" else "准备"
         TimerPhase.WORK -> when {
@@ -441,6 +344,7 @@ private fun ActiveExecutionContent(
             } else {
                 "${snapshot.effectiveWorkLabel} · ${repProgress.subPhaseRemainingSec}s"
             }
+            simple -> "倒计时"
             else -> snapshot.effectiveWorkLabel
         }
         TimerPhase.REST -> snapshot.effectiveRestLabel
@@ -448,7 +352,7 @@ private fun ActiveExecutionContent(
         TimerPhase.PAUSED -> {
             val orig = when (runtimeState.pausedFromPhase) {
                 TimerPhase.PREPARE -> "准备"
-                TimerPhase.WORK -> if (snapshot.isFreeRepsMode) "自由按次" else snapshot.effectiveWorkLabel
+                TimerPhase.WORK -> if (isFreeRepsWork) "自由按次" else if (simple) "倒计时" else snapshot.effectiveWorkLabel
                 TimerPhase.REST -> snapshot.effectiveRestLabel
                 TimerPhase.COOLDOWN -> "冷身"
                 else -> ""
@@ -470,7 +374,6 @@ private fun ActiveExecutionContent(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
-        // Minimal TickTick-Focus top bar with back/minimize + title + set pill
         Box(modifier = Modifier.fillMaxWidth()) {
             IconButton(
                 onClick = onMinimize,
@@ -495,19 +398,21 @@ private fun ActiveExecutionContent(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = setHeader,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
-                )
+                if (!simple) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = setHeader,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                    )
+                }
             }
         }
 
-        // Centerpiece: floating pure-white dial with luminous phase-colored ring
         Column(
+            modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(22.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
         ) {
             if (isVisualOnly) {
                 Surface(
@@ -523,111 +428,77 @@ private fun ActiveExecutionContent(
                 }
             }
 
-            // Floating white dial housing the colored progress ring
-            Box(
-                modifier = Modifier
-                    .size(292.dp)
-                    .shadow(
-                        elevation = 14.dp,
-                        shape = CircleShape,
-                        ambientColor = atmosphere.accent.copy(alpha = 0.14f),
-                        spotColor = atmosphere.accent.copy(alpha = 0.22f),
-                    )
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surface),
-                contentAlignment = Alignment.Center,
+            CircularCountdownRing(
+                progress = phaseProgress,
+                color = atmosphere.accent,
+                strokeWidth = 5.dp,
+                modifier = Modifier.size(276.dp),
             ) {
-                CircularCountdownRing(
-                    progress = phaseProgress,
-                    color = atmosphere.accent,
-                    strokeWidth = 10.dp,
-                    modifier = Modifier.size(264.dp),
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        // Colored phase pill badge
-                        Surface(
-                            shape = CircleShape,
-                            color = atmosphere.badgeBg,
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(7.dp)
-                                        .clip(CircleShape)
-                                        .background(atmosphere.accent),
-                                )
-                                Text(
-                                    text = phaseTitle,
-                                    color = atmosphere.badgeFg,
-                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                                )
-                            }
-                        }
+                    Text(
+                        phaseTitle, color = atmosphere.accent,
+                        style = MaterialTheme.typography.titleMedium,
+                    )
 
-                        if (isFreeRepsWork) {
-                            Text(
-                                text = "目标 ${snapshot.targetReps} 次",
-                                color = MaterialTheme.colorScheme.onSurface,
-                                fontSize = 40.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                style = MaterialTheme.typography.displayLarge.copy(fontFeatureSettings = "tnum"),
-                                maxLines = 1,
-                                textAlign = TextAlign.Center,
-                            )
-                            Text(
-                                text = "本组已用 $elapsedWorkText",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
-                            )
-                        } else if (repProgress != null) {
-                            Text(
-                                text = "${repProgress.currentRep}/${repProgress.totalReps}",
-                                color = MaterialTheme.colorScheme.onSurface,
-                                fontSize = 62.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                style = MaterialTheme.typography.displayLarge.copy(fontFeatureSettings = "tnum"),
-                                maxLines = 1,
-                                textAlign = TextAlign.Center,
-                            )
-                            Text(
-                                text = "本组剩余 $clockText · 总剩余 $totalRemText",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                style = MaterialTheme.typography.bodyMedium.copy(
-                                    fontSize = 13.sp,
-                                    fontFeatureSettings = "tnum",
-                                ),
-                            )
-                        } else {
-                            val clockFontSize = if (clockText.length > 5) 48.sp else 66.sp
-                            Text(
-                                text = clockText,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                fontSize = clockFontSize,
-                                fontWeight = FontWeight.ExtraBold,
-                                style = MaterialTheme.typography.displayLarge.copy(fontFeatureSettings = "tnum"),
-                                maxLines = 1,
-                                textAlign = TextAlign.Center,
-                            )
+                    if (isFreeRepsWork) {
+                        Text(
+                            text = "目标 ${snapshot.targetReps} 次",
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontSize = 40.sp,
+                            fontWeight = FontWeight.Medium,
+                            style = MaterialTheme.typography.displayLarge.copy(fontFeatureSettings = "tnum"),
+                            maxLines = 1,
+                            textAlign = TextAlign.Center,
+                        )
+                        Text(
+                            text = "本组已用 $elapsedWorkText",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                        )
+                    } else if (repProgress != null) {
+                        Text(
+                            text = "${repProgress.currentRep}/${repProgress.totalReps}",
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontSize = 62.sp,
+                            fontWeight = FontWeight.Medium,
+                            style = MaterialTheme.typography.displayLarge.copy(fontFeatureSettings = "tnum"),
+                            maxLines = 1,
+                            textAlign = TextAlign.Center,
+                        )
+                        Text(
+                            text = "本组剩余 $clockText · 总剩余 $totalRemText",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontSize = 13.sp,
+                                fontFeatureSettings = "tnum",
+                            ),
+                        )
+                    } else {
+                        val clockFontSize = if (clockText.length > 5) 48.sp else 66.sp
+                        Text(
+                            text = clockText,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontSize = clockFontSize,
+                            fontWeight = FontWeight.Medium,
+                            style = MaterialTheme.typography.displayLarge.copy(fontFeatureSettings = "tnum"),
+                            maxLines = 1,
+                            textAlign = TextAlign.Center,
+                        )
 
-                            Text(
-                                text = "总剩余 $totalRemText",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
-                            )
-                        }
+                        if (!simple && !snapshot.isFreeRepsMode) Text(
+                            text = "总剩余 $totalRemText",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                        )
                     }
                 }
             }
 
             // Set dots or slim bar
-            if (snapshot.sets <= 12) {
+            if (snapshot.sets in 2..12) {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(9.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -648,7 +519,7 @@ private fun ActiveExecutionContent(
                         )
                     }
                 }
-            } else {
+            } else if (snapshot.sets > 12) {
                 val progress = (runtimeState.completedSets.toFloat() / snapshot.sets.toFloat()).coerceIn(0f, 1f)
                 LinearProgressIndicator(
                     progress = { progress },
@@ -664,6 +535,7 @@ private fun ActiveExecutionContent(
             // Prominent manual complete CTA during free-reps WORK phase
             if (isFreeRepsWork && runtimeState.phase.isRunning) {
                 val completeLabel = when {
+                    runtimeState.currentSet >= snapshot.sets && snapshot.cooldownSec > 0 -> "完成本组 · 开始冷身"
                     runtimeState.currentSet >= snapshot.sets -> "完成全部训练"
                     snapshot.restSec > 0 -> "完成第 ${runtimeState.currentSet} 组 · 开始休息"
                     else -> "完成第 ${runtimeState.currentSet} 组 · 下一组"
@@ -673,10 +545,10 @@ private fun ActiveExecutionContent(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(56.dp),
-                    shape = RoundedCornerShape(28.dp),
+                    shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = atmosphere.accent,
-                        contentColor = Color.White,
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
                     ),
                 ) {
                     Icon(
@@ -710,135 +582,37 @@ private fun ActiveExecutionContent(
                 )
             }
 
-            // Soft white next-up pill
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
-            ) {
+            if (!simple || runtimeState.effectivePhase == TimerPhase.PREPARE) {
                 Text(
-                    text = TimerEngineMath.nextPhaseLabel(runtimeState),
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.82f),
-                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 9.dp),
+                    if (simple) "接下来 · " + TimerEngineMath.formatCompactDuration(snapshot.workSec)
+                    else TimerEngineMath.nextPhaseLabel(runtimeState),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                     textAlign = TextAlign.Center,
                 )
             }
         }
 
-        // Bottom sleek tactile circular controls
-        if (runtimeState.phase.isRunning) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 14.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                CircleControlAction(
-                    icon = Icons.Default.Replay,
-                    label = "重置",
-                    circleSize = 58.dp,
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    iconTint = MaterialTheme.colorScheme.onSurface,
-                    labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    shadowColor = Color(0x18B88D5E),
-                    onClick = onRequestReset,
-                )
-                CircleControlAction(
-                    icon = Icons.Default.Pause,
-                    label = "暂停",
-                    circleSize = 76.dp,
-                    containerColor = atmosphere.accent,
-                    iconTint = Color.White,
-                    labelColor = MaterialTheme.colorScheme.onBackground,
-                    shadowColor = atmosphere.accent.copy(alpha = 0.45f),
-                    onClick = onPause,
-                )
-            }
-        } else {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 14.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                CircleControlAction(
-                    icon = Icons.Default.Replay,
-                    label = "重新开始",
-                    circleSize = 56.dp,
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    iconTint = MaterialTheme.colorScheme.onSurface,
-                    labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    shadowColor = Color(0x18B88D5E),
-                    onClick = onRequestReset,
-                )
-                CircleControlAction(
-                    icon = Icons.Default.PlayArrow,
-                    label = "继续",
-                    circleSize = 76.dp,
-                    containerColor = BrandColors.Orange,
-                    iconTint = Color.White,
-                    labelColor = MaterialTheme.colorScheme.onBackground,
-                    shadowColor = BrandColors.Orange.copy(alpha = 0.45f),
-                    onClick = onResume,
-                )
-                CircleControlAction(
-                    icon = Icons.Default.Stop,
-                    label = "结束",
-                    circleSize = 56.dp,
-                    containerColor = MaterialTheme.colorScheme.errorContainer,
-                    iconTint = MaterialTheme.colorScheme.error,
-                    labelColor = MaterialTheme.colorScheme.error,
-                    shadowColor = Color(0x14D93829),
-                    onClick = onRequestFinishEarly,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun CircleControlAction(
-    icon: ImageVector,
-    label: String,
-    circleSize: Dp,
-    containerColor: Color,
-    iconTint: Color,
-    labelColor: Color,
-    shadowColor: Color,
-    onClick: () -> Unit,
-) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Box(
-            modifier = Modifier
-                .size(circleSize)
-                .shadow(
-                    elevation = 8.dp,
-                    shape = CircleShape,
-                    ambientColor = shadowColor,
-                    spotColor = shadowColor,
-                )
-                .clip(CircleShape)
-                .background(containerColor)
-                .clickable(onClick = onClick),
-            contentAlignment = Alignment.Center,
+        // Keep controls reachable even when the dial area needs to scroll.
+        val running = runtimeState.phase.isRunning
+        Button(
+            onClick = if (running) onPause else onResume,
+            modifier = Modifier.padding(top = 12.dp).width(172.dp).height(52.dp),
+            shape = CircleShape,
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = iconTint,
-                modifier = Modifier.size(circleSize * 0.44f),
-            )
+            Icon(if (running) Icons.Default.Pause else Icons.Default.PlayArrow, null)
+            Spacer(Modifier.width(6.dp))
+            Text(if (running) "暂停" else "继续", fontSize = 17.sp)
         }
-        Text(
-            text = label,
-            color = labelColor,
-            style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
-        )
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            TextButton(onClick = onRequestReset) {
+                Text("重置", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (!running) {
+                TextButton(onClick = onRequestFinishEarly) { Text("结束", color = MaterialTheme.colorScheme.error) }
+            }
+        }
     }
 }
 
@@ -854,7 +628,7 @@ private fun FinishedContent(
     onBackToList: () -> Unit,
 ) {
     Column(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
@@ -868,12 +642,6 @@ private fun FinishedContent(
             Box(
                 modifier = Modifier
                     .size(78.dp)
-                    .shadow(
-                        elevation = 10.dp,
-                        shape = CircleShape,
-                        ambientColor = atmosphere.accent.copy(alpha = 0.28f),
-                        spotColor = atmosphere.accent.copy(alpha = 0.4f),
-                    )
                     .clip(CircleShape)
                     .background(atmosphere.accent),
                 contentAlignment = Alignment.Center,
@@ -890,8 +658,8 @@ private fun FinishedContent(
             Text(
                 text = "全部完成",
                 color = MaterialTheme.colorScheme.onBackground,
-                fontSize = 32.sp,
-                fontWeight = FontWeight.ExtraBold,
+                fontSize = 26.sp,
+                fontWeight = FontWeight.SemiBold,
             )
             Text(
                 text = presetName,
@@ -901,27 +669,17 @@ private fun FinishedContent(
 
             Spacer(Modifier.height(10.dp))
             TickCard(
-                cornerRadius = 24.dp,
+                cornerRadius = 12.dp,
                 contentPadding = PaddingValues(horizontal = 20.dp, vertical = 18.dp),
             ) {
-                SummaryMetricRow("完成组数", "$completedSets/$completedSets 组", highlight = true, accent = atmosphere.accent)
-                HorizontalDivider(
-                    modifier = Modifier.padding(vertical = 12.dp),
-                    thickness = 0.5.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant,
-                )
-                SummaryMetricRow("动作总时长", TimerEngineMath.formatClock(totalWorkSec))
-                HorizontalDivider(
-                    modifier = Modifier.padding(vertical = 12.dp),
-                    thickness = 0.5.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant,
-                )
-                SummaryMetricRow("休息总时长", TimerEngineMath.formatClock(totalRestSec))
-                HorizontalDivider(
-                    modifier = Modifier.padding(vertical = 12.dp),
-                    thickness = 0.5.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant,
-                )
+                if (completedSets > 1) {
+                    SummaryMetricRow("完成组数", "$completedSets 组", highlight = true, accent = atmosphere.accent)
+                    Spacer(Modifier.height(12.dp))
+                    SummaryMetricRow("动作总时长", TimerEngineMath.formatClock(totalWorkSec))
+                    Spacer(Modifier.height(12.dp))
+                    SummaryMetricRow("休息总时长", TimerEngineMath.formatClock(totalRestSec))
+                    HorizontalDivider(Modifier.padding(vertical = 12.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                }
                 SummaryMetricRow("总计时时长", TimerEngineMath.formatClock(totalDurationSec))
             }
         }
@@ -937,7 +695,7 @@ private fun FinishedContent(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(54.dp),
-                shape = RoundedCornerShape(27.dp),
+                shape = RoundedCornerShape(12.dp),
             ) {
                 Text("再来一次", fontSize = 17.sp, fontWeight = FontWeight.Bold)
             }
@@ -945,9 +703,9 @@ private fun FinishedContent(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(50.dp)
-                    .clip(RoundedCornerShape(25.dp))
+                    .clip(RoundedCornerShape(12.dp))
                     .clickable(onClick = onBackToList),
-                shape = RoundedCornerShape(25.dp),
+                shape = RoundedCornerShape(12.dp),
                 color = MaterialTheme.colorScheme.surface,
             ) {
                 Box(contentAlignment = Alignment.Center) {
@@ -1029,7 +787,7 @@ private fun RestRepAdjustCard(
     onConfirmCurrent: () -> Unit,
 ) {
     TickCard(
-        cornerRadius = 22.dp,
+        cornerRadius = 12.dp,
         contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
     ) {
         Row(
@@ -1118,9 +876,9 @@ private fun WorkoutFinishedContent(
     linkedEnabledAlarms: List<PeriodicAlarm>,
     atmosphere: PhaseAtmosphere,
     onAdjustSetReps: (Int, Int) -> Unit,
-    onApplyFeedback: (TimerPreset, List<Long>, WorkoutFeedback, Int?, String) -> Unit,
+    onApplyFeedback: (TimerPreset, List<Long>, WorkoutFeedback, String) -> Unit,
     onRestart: () -> Unit,
-    onBackToList: (Int?) -> Unit,
+    onBackToList: () -> Unit,
 ) {
     val suggestedFeedback = remember(snapshot.targetReps, snapshot.sets, completedRepsBySet) {
         if (snapshot.isRepsMode) {
@@ -1129,8 +887,8 @@ private fun WorkoutFinishedContent(
             null
         }
     }
-    var selectedFeedback by remember { mutableStateOf<WorkoutFeedback?>(suggestedFeedback) }
-    var postponeEnabled by remember { mutableStateOf(true) }
+    var selectedFeedback by remember { mutableStateOf<WorkoutFeedback?>(null) }
+    var postponeEnabled by remember { mutableStateOf(false) }
 
     val preview = remember(basePreset, selectedFeedback, completedRepsBySet) {
         selectedFeedback?.let {
@@ -1162,12 +920,6 @@ private fun WorkoutFinishedContent(
         Box(
             modifier = Modifier
                 .size(66.dp)
-                .shadow(
-                    elevation = 10.dp,
-                    shape = CircleShape,
-                    ambientColor = atmosphere.accent.copy(alpha = 0.28f),
-                    spotColor = atmosphere.accent.copy(alpha = 0.4f),
-                )
                 .clip(CircleShape)
                 .background(atmosphere.accent),
             contentAlignment = Alignment.Center,
@@ -1188,7 +940,7 @@ private fun WorkoutFinishedContent(
                 fontWeight = FontWeight.ExtraBold,
             )
             Text(
-                text = "${snapshot.presetName} · ${WorkoutProgressionEngine.formatTargetSummary(basePreset)}",
+                text = snapshot.presetName + " · 已记录到训练日历",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodyLarge.copy(fontFeatureSettings = "tnum"),
             )
@@ -1196,7 +948,7 @@ private fun WorkoutFinishedContent(
 
         // Compact stats card (+ final set rep adjuster for REPS mode)
         TickCard(
-            cornerRadius = 22.dp,
+            cornerRadius = 12.dp,
             contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
         ) {
             SummaryMetricRow("完成组数", "${snapshot.sets}/${snapshot.sets} 组", highlight = true, accent = atmosphere.accent)
@@ -1217,14 +969,14 @@ private fun WorkoutFinishedContent(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Text("微调最后一组（第 $lastSetNumber 组）", style = MaterialTheme.typography.bodyMedium)
+                    Text("末组次数", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Surface(
                             modifier = Modifier
-                                .size(38.dp)
+                                .size(44.dp)
                                 .clip(CircleShape)
                                 .clickable(enabled = lastSetReps > 0) { onAdjustSetReps(lastSetNumber, -1) },
                             shape = CircleShape,
@@ -1240,7 +992,7 @@ private fun WorkoutFinishedContent(
                         )
                         Surface(
                             modifier = Modifier
-                                .size(38.dp)
+                                .size(44.dp)
                                 .clip(CircleShape)
                                 .clickable(enabled = lastSetReps < 200) { onAdjustSetReps(lastSetNumber, 1) },
                             shape = CircleShape,
@@ -1261,93 +1013,31 @@ private fun WorkoutFinishedContent(
             SummaryMetricRow("总计时时长", TimerEngineMath.formatClock(displayTotalDurationSec))
         }
 
-        // 3-tier RM subjective feedback cards
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(
-                text = "本次体感如何？（自动调节下次目标）",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onBackground,
-            )
+        Text("本次体感如何？", style = MaterialTheme.typography.titleMedium)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             WorkoutFeedback.entries.forEach { tier ->
                 val selected = selectedFeedback == tier
-                val tierColor = when (tier) {
-                    WorkoutFeedback.EASY -> Color(0xFF16A34A)
-                    WorkoutFeedback.JUST_RIGHT -> ModeColors.TempoElectricBlue
-                    WorkoutFeedback.HARD -> BrandColors.Orange
-                }
                 Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
-                        .clickable { selectedFeedback = tier },
-                    shape = RoundedCornerShape(18.dp),
-                    color = if (selected) tierColor.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surface,
+                    modifier = Modifier.weight(1f),
+                    onClick = { selectedFeedback = if (selected) null else tier },
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                    contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 13.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Text(
-                                    text = tier.label,
-                                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp),
-                                    color = if (selected) tierColor else MaterialTheme.colorScheme.onSurface,
-                                )
-                                if (suggestedFeedback == tier) {
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = tierColor.copy(alpha = 0.16f),
-                                    ) {
-                                        Text(
-                                            text = "推荐",
-                                            style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.sp),
-                                            color = tierColor,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                        )
-                                    }
-                                }
-                            }
-                            Text(
-                                text = tier.subtitle,
-                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        if (selected) {
-                            Box(
-                                modifier = Modifier
-                                    .size(24.dp)
-                                    .clip(CircleShape)
-                                    .background(tierColor),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Check,
-                                    contentDescription = "已选择",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(15.dp),
-                                )
-                            }
-                        }
-                    }
+                    Text(tier.label, Modifier.padding(vertical = 15.dp), textAlign = TextAlign.Center)
                 }
             }
+        }
+        if (selectedFeedback == null) {
+            val hint = suggestedFeedback?.let { "根据实际次数，建议选「${it.label}」" }
+                ?: "可选，确认后才会调整下次目标"
+            Text(hint, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
 
         // Live progression preview + cap hint + postpone alarm toggle
         preview?.let { p ->
             TickCard(
-                cornerRadius = 20.dp,
+                cornerRadius = 12.dp,
                 containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
             ) {
@@ -1382,7 +1072,7 @@ private fun WorkoutFinishedContent(
                             )
                             val alarmPreview = linkedEnabledAlarms.joinToString("；") { alarm ->
                                 val nextDate = AlarmScheduleCalculator.computeNextOccurrence(
-                                    alarm.startDate, alarm.alarmTime, alarm.intervalDays, nowInstant, zone,
+                                    alarm.startDate, alarm.alarmTime, alarm.intervalDays, nowInstant, zone, alarm.skippedDate,
                                 ).toLocalDate()
                                 val postponed = nextDate.plusDays(1)
                                 "${alarm.name}（${AlarmScheduleCalculator.formatShortDate(nextDate, refYear)} → ${AlarmScheduleCalculator.formatShortDate(postponed, refYear)}）"
@@ -1409,33 +1099,30 @@ private fun WorkoutFinishedContent(
                 .padding(top = 4.dp, bottom = 14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Button(
+            if (preview != null) Button(
                 onClick = {
-                    val activePreview = preview ?: return@Button
-                    val alarmIds = if (activePreview.recommendPostponeAlarm && postponeEnabled) {
+                    val alarmIds = if (preview.recommendPostponeAlarm && postponeEnabled) {
                         linkedEnabledAlarms.map { it.id }
                     } else {
                         emptyList()
                     }
                     val message = buildString {
-                        append(activePreview.summaryText)
+                        append(preview.summaryText)
                         if (alarmIds.isNotEmpty()) append(" · 关联闹钟已顺延 1 天")
                     }
                     onApplyFeedback(
-                        activePreview.updatedPreset,
+                        preview.updatedPreset,
                         alarmIds,
-                        activePreview.feedback,
-                        if (snapshot.isRepsMode) totalActualReps else null,
+                        preview.feedback,
                         message,
                     )
                 },
-                enabled = preview != null,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(54.dp),
-                shape = RoundedCornerShape(27.dp),
+                shape = RoundedCornerShape(12.dp),
             ) {
-                Text("确认并更新参数", fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                Text("应用到下次训练", fontSize = 17.sp, fontWeight = FontWeight.Bold)
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1445,10 +1132,10 @@ private fun WorkoutFinishedContent(
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp)
-                        .clip(RoundedCornerShape(24.dp))
+                        .clip(RoundedCornerShape(12.dp))
                         .clickable(onClick = onRestart),
-                    shape = RoundedCornerShape(24.dp),
-                    color = MaterialTheme.colorScheme.surface,
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Text("再来一次", fontSize = 15.sp, fontWeight = FontWeight.Medium)
@@ -1458,16 +1145,16 @@ private fun WorkoutFinishedContent(
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp)
-                        .clip(RoundedCornerShape(24.dp))
+                        .clip(RoundedCornerShape(12.dp))
                         .clickable {
-                            onBackToList(if (snapshot.isRepsMode) totalActualReps else null)
+                            onBackToList()
                         },
-                    shape = RoundedCornerShape(24.dp),
-                    color = MaterialTheme.colorScheme.surface,
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Text(
-                            text = "跳过调整返回",
+                            text = "返回列表",
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Medium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,

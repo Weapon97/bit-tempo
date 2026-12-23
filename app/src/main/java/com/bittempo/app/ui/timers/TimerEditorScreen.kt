@@ -15,20 +15,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -61,15 +55,17 @@ import com.bittempo.app.domain.model.TempoConfig
 import com.bittempo.app.domain.model.TempoCueMode
 import com.bittempo.app.domain.model.TimerPreset
 import com.bittempo.app.domain.timer.TimerEngineMath
+import com.bittempo.app.ui.components.EditorRow
 import com.bittempo.app.ui.components.HmsInputDialog
-import com.bittempo.app.ui.components.IntervalRhythmBar
 import com.bittempo.app.ui.components.RepeatingIconButton
 import com.bittempo.app.ui.components.SoftPill
 import com.bittempo.app.ui.components.TickCard
 import com.bittempo.app.ui.components.TickSwitch
-import com.bittempo.app.ui.theme.BrandColors
-import com.bittempo.app.ui.theme.ModeColors
 import com.bittempo.app.ui.theme.PhaseColors
+
+private enum class TimerStyle(val label: String) {
+    SINGLE("普通计时"), INTERVAL("间歇计时"), REPS("按次训练"),
+}
 
 private enum class TimerParamSheet {
     PREPARE,
@@ -91,12 +87,21 @@ fun TimerEditorScreen(
     onSave: (TimerPreset, Boolean) -> Unit,
 ) {
     var name by remember(existingPreset?.id) { mutableStateOf(existingPreset?.name ?: "") }
-    var taskType by remember(existingPreset?.id) {
-        mutableStateOf(existingPreset?.taskType ?: initialTaskType)
+    var style by remember(existingPreset?.id) {
+        mutableStateOf(when {
+            existingPreset?.isRepsMode == true -> TimerStyle.REPS
+            existingPreset != null -> if (existingPreset.sets > 1) TimerStyle.INTERVAL else TimerStyle.SINGLE
+            initialTaskType == TaskType.WORKOUT -> TimerStyle.INTERVAL
+            else -> TimerStyle.SINGLE
+        })
     }
-    var exerciseMode by remember(existingPreset?.id) {
-        mutableStateOf(existingPreset?.exerciseMode ?: ExerciseMode.TIME)
+    var trackTimedWorkout by remember(existingPreset?.id) {
+        mutableStateOf(existingPreset?.isWorkout ?: (initialTaskType == TaskType.WORKOUT))
     }
+    val isRepsMode = style == TimerStyle.REPS
+    val isWorkout = isRepsMode || trackTimedWorkout
+    val taskType = if (isWorkout) TaskType.WORKOUT else TaskType.LIFE
+    val exerciseMode = if (isRepsMode) ExerciseMode.REPS else ExerciseMode.TIME
     var prepareSec by remember(existingPreset?.id) {
         mutableIntStateOf(existingPreset?.prepareSec ?: settings.defaultPrepareSec)
     }
@@ -109,7 +114,7 @@ fun TimerEditorScreen(
         mutableIntStateOf(existingPreset?.tempoConfig?.repActionSec ?: 4)
     }
     var tempoEnabled by remember(existingPreset?.id) {
-        mutableStateOf(existingPreset?.tempoEnabled ?: true)
+        mutableStateOf(existingPreset?.tempoEnabled ?: false)
     }
     var tempoCueMode by remember(existingPreset?.id) {
         mutableStateOf(existingPreset?.tempoCueMode ?: TempoCueMode.BEEP)
@@ -123,7 +128,6 @@ fun TimerEditorScreen(
     var maxTargetValue by remember(existingPreset?.id) {
         mutableStateOf(existingPreset?.maxTargetValue)
     }
-    var stepCustomized by remember(existingPreset?.id) { mutableStateOf(existingPreset != null) }
 
     var restSec by remember(existingPreset?.id) { mutableIntStateOf(existingPreset?.restSec ?: 60) }
     var cooldownSec by remember(existingPreset?.id) { mutableIntStateOf(existingPreset?.cooldownSec ?: 0) }
@@ -132,7 +136,8 @@ fun TimerEditorScreen(
     var voiceAnnounceEnabled by remember(existingPreset?.id) {
         mutableStateOf(existingPreset?.voiceAnnounceEnabled ?: false)
     }
-    var sets by remember(existingPreset?.id) { mutableIntStateOf(existingPreset?.sets ?: 5) }
+    var repeatSets by remember(existingPreset?.id) { mutableIntStateOf(existingPreset?.sets ?: 5) }
+    val sets = if (style == TimerStyle.SINGLE) 1 else repeatSets
     var soundEnabled by remember(existingPreset?.id) {
         mutableStateOf(existingPreset?.soundEnabled ?: settings.defaultTimerSound)
     }
@@ -147,10 +152,9 @@ fun TimerEditorScreen(
     }
 
     var activeSheet by remember { mutableStateOf<TimerParamSheet?>(null) }
+    var showCues by remember { mutableStateOf(false) }
     var showAdvancedOptions by remember { mutableStateOf(false) }
 
-    val isWorkout = taskType == TaskType.WORKOUT
-    val isRepsMode = isWorkout && exerciseMode == ExerciseMode.REPS
     val tempoConfig = TempoConfig(repPrepSec = repPrepSec, repActionSec = repActionSec)
 
     fun buildPreset(): TimerPreset {
@@ -175,37 +179,20 @@ fun TimerEditorScreen(
             tempoConfig = tempoConfig,
             tempoCueMode = tempoCueMode,
             progressionStep = progressionStep.coerceIn(1, 300),
-            maxTargetValue = maxTargetValue?.takeIf { it >= 1 },
+            maxTargetValue = maxTargetValue?.takeIf { it >= (if (isRepsMode) targetReps else workSec) },
             tempoEnabled = tempoEnabled,
-            workLabel = workLabel.trim().ifEmpty { "动作" }.take(10),
-            restLabel = restLabel.trim().ifEmpty { "休息" }.take(10),
-            cooldownSec = cooldownSec.coerceIn(0, 3600),
-            voiceAnnounceEnabled = voiceAnnounceEnabled,
+            workLabel = if (isWorkout) workLabel.trim().ifEmpty { "动作" }.take(10) else "动作",
+            restLabel = if (isWorkout) restLabel.trim().ifEmpty { "休息" }.take(10) else "休息",
+            cooldownSec = if (isWorkout) cooldownSec.coerceIn(0, 3600) else 0,
+            voiceAnnounceEnabled = isWorkout && voiceAnnounceEnabled,
         )
     }
 
-    val previewPreset = remember(prepareSec, workSec, restSec, cooldownSec, sets, taskType, exerciseMode, targetReps, repPrepSec, repActionSec, tempoEnabled) {
-        TimerPreset(
-            prepareSec = prepareSec,
-            workSec = workSec,
-            restSec = restSec,
-            sets = sets,
-            taskType = taskType,
-            exerciseMode = exerciseMode,
-            targetReps = targetReps,
-            tempoConfig = TempoConfig(repPrepSec = repPrepSec, repActionSec = repActionSec),
-            tempoEnabled = tempoEnabled,
-            cooldownSec = cooldownSec,
-        )
-    }
-    val totalWork = previewPreset.totalWorkSec
-    val totalRest = previewPreset.totalRestSec
-    val totalDuration = previewPreset.totalDurationSec
-
+    val previewPreset = buildPreset()
     val cueSummary = buildList {
         if (soundEnabled) add("声音")
         if (vibrationEnabled) add("震动")
-        if (countdownEnabled) add("3秒倒数")
+        if (countdownEnabled) add("倒数")
         if (keepScreenOn) add("常亮")
     }.ifEmpty { listOf("纯视觉模式") }.joinToString(" · ")
 
@@ -224,7 +211,7 @@ fun TimerEditorScreen(
                 },
                 title = {
                     Text(
-                        text = if (existingPreset != null) "编辑计时器" else "新建计时器",
+                        text = if (existingPreset != null) "编辑计时" else "新建计时",
                         fontWeight = FontWeight.SemiBold,
                     )
                 },
@@ -249,9 +236,9 @@ fun TimerEditorScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(54.dp),
-                        shape = RoundedCornerShape(27.dp),
+                        shape = RoundedCornerShape(12.dp),
                     ) {
-                        Text("保存并开始计时", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        Text("保存并开始", fontSize = 16.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -265,213 +252,104 @@ fun TimerEditorScreen(
                 .padding(horizontal = 20.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            // Minimal borderless name card
-            TickCard {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it.take(30) },
-                    placeholder = { Text(if (isWorkout) "名称（如：吊单杠、离心引体）" else "名称（如：番茄工作法、敷面膜）") },
-                    singleLine = true,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = Color.Transparent,
-                        unfocusedBorderColor = Color.Transparent,
-                        focusedContainerColor = Color.Transparent,
-                        unfocusedContainerColor = Color.Transparent,
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
-                )
-            }
-
-            // Task mode toggle (LIFE default stays completely minimalist; WORKOUT unlocks tempo & RM)
-            TickCard(contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("任务模式", style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            text = if (isWorkout) "启用节拍引导与 RM 渐进超负荷" else "极简计时，完成后直接结束",
-                            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it.take(30) },
+                placeholder = { Text("计时名称，例如番茄专注、吊单杠") },
+                singleLine = true,
+                shape = RoundedCornerShape(10.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = Color.Transparent, unfocusedBorderColor = Color.Transparent,
+                    focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                ),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TimerStyle.entries.forEach { option ->
+                    SoftPill(option.label, style == option) {
+                        if ((option == TimerStyle.REPS) != isRepsMode) {
+                            val reps = option == TimerStyle.REPS
+                            val original = existingPreset?.takeIf { it.isRepsMode == reps }
+                            maxTargetValue = original?.maxTargetValue
+                            progressionStep = original?.progressionStep ?: if (reps) 1 else 5
+                        }
+                        if (option == TimerStyle.INTERVAL && style == TimerStyle.SINGLE && repeatSets == 1) repeatSets = 5
+                        style = option
                     }
+                }
+            }
+            Column {
+                if (isRepsMode) {
+                    EditorRow("每组目标", "$targetReps 次") { activeSheet = TimerParamSheet.REPS }
+                } else {
+                    val label = if (style == TimerStyle.SINGLE) "计时时长" else "每组${previewPreset.effectiveWorkLabel}"
+                    EditorRow(label, TimerEngineMath.formatClock(workSec.toLong())) { activeSheet = TimerParamSheet.WORK }
+                }
+                if (style != TimerStyle.SINGLE) {
+                    EditorRow("循环组数", "$sets 组") { activeSheet = TimerParamSheet.SETS }
+                    if (sets > 1) {
+                        EditorRow("组间${previewPreset.effectiveRestLabel}", if (restSec == 0) "无" else TimerEngineMath.formatClock(restSec.toLong())) {
+                            activeSheet = TimerParamSheet.REST
+                        }
+                    }
+                }
+                EditorRow("开始前准备", if (prepareSec == 0) "无" else TimerEngineMath.formatClock(prepareSec.toLong())) {
+                    activeSheet = TimerParamSheet.PREPARE
+                }
+                if (!isRepsMode) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("记入训练日历", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                        TickSwitch(trackTimedWorkout) { trackTimedWorkout = it }
+                    }
+                }
+            }
+            if (isRepsMode) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SoftPill(
-                            label = "生活",
-                            selected = taskType == TaskType.LIFE,
-                            onClick = { taskType = TaskType.LIFE },
-                        )
-                        SoftPill(
-                            label = "运动",
-                            selected = taskType == TaskType.WORKOUT,
-                            onClick = { taskType = TaskType.WORKOUT },
-                        )
+                        SoftPill("自由按次", !tempoEnabled) { tempoEnabled = false }
+                        SoftPill("节拍按次", tempoEnabled) { tempoEnabled = true }
                     }
-                }
-
-                AnimatedVisibility(visible = isWorkout) {
-                    Column(modifier = Modifier.padding(top = 12.dp)) {
-                        HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
-                        Spacer(Modifier.height(12.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text("执行方式", style = MaterialTheme.typography.bodyLarge)
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                SoftPill(
-                                    label = "计时（悬垂/平板）",
-                                    selected = exerciseMode == ExerciseMode.TIME,
-                                    onClick = {
-                                        if (exerciseMode != ExerciseMode.TIME) {
-                                            exerciseMode = ExerciseMode.TIME
-                                            maxTargetValue = null
-                                            if (!stepCustomized) progressionStep = 5
-                                        }
-                                    },
-                                )
-                                SoftPill(
-                                    label = "按次（引体/俯卧撑）",
-                                    selected = exerciseMode == ExerciseMode.REPS,
-                                    onClick = {
-                                        if (exerciseMode != ExerciseMode.REPS) {
-                                            exerciseMode = ExerciseMode.REPS
-                                            maxTargetValue = null
-                                            if (!stepCustomized) progressionStep = 1
-                                        }
-                                    },
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 2x2 Floating core parameter grid
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    ParamMetricTile(
-                        title = "准备",
-                        value = if (prepareSec == 0) "不准备" else TimerEngineMath.formatClock(prepareSec.toLong()),
-                        caption = "开始前一次",
-                        dotColor = PhaseColors.PrepareBg,
-                        onClick = { activeSheet = TimerParamSheet.PREPARE },
-                        modifier = Modifier.weight(1f),
+                    Text(
+                        if (tempoEnabled) "跟随节拍，自动进入下一组" else "动作不限时，做完手动结束本组",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium,
                     )
-                    if (isRepsMode) {
-                        ParamMetricTile(
-                            title = "目标次数",
-                            value = "$targetReps 次",
-                            caption = if (tempoEnabled) "约 ${TimerEngineMath.formatCompactDuration(previewPreset.effectiveWorkSec)}/组" else "自由节奏",
-                            dotColor = ModeColors.TempoElectricBlue,
-                            onClick = { activeSheet = TimerParamSheet.REPS },
-                            modifier = Modifier.weight(1f),
-                        )
-                    } else {
-                        ParamMetricTile(
-                            title = workLabel.trim().ifEmpty { "动作" },
-                            value = TimerEngineMath.formatClock(workSec.toLong()),
-                            caption = "每组持续",
-                            dotColor = PhaseColors.WorkBg,
-                            onClick = { activeSheet = TimerParamSheet.WORK },
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    ParamMetricTile(
-                        title = restLabel.trim().ifEmpty { "休息" },
-                        value = if (restSec == 0) "不${restLabel.trim().ifEmpty { "休息" }}" else TimerEngineMath.formatClock(restSec.toLong()),
-                        caption = "组间执行",
-                        dotColor = PhaseColors.RestBg,
-                        onClick = { activeSheet = TimerParamSheet.REST },
-                        modifier = Modifier.weight(1f),
-                    )
-                    ParamMetricTile(
-                        title = "循环组数",
-                        value = "$sets 组",
-                        caption = if (sets == 1) "单次倒计时" else "末组不休息",
-                        dotColor = BrandColors.Orange,
-                        onClick = { activeSheet = TimerParamSheet.SETS },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
-
-            // Tempo guide settings (only shown in WORKOUT + REPS mode; toggle off for free reps)
-            AnimatedVisibility(visible = isRepsMode) {
-                TickCard(contentPadding = PaddingValues(18.dp)) {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("节拍引导（Tempo）", style = MaterialTheme.typography.titleMedium)
-                                Text(
-                                    text = if (tempoEnabled) {
-                                        "按设定节奏自动报数 · 单次 ${tempoConfig.repCycleSec} 秒"
-                                    } else {
-                                        "自由按次：不限动作速度，做完手动点完成进入休息"
-                                    },
-                                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
-                                    color = if (tempoEnabled) ModeColors.TempoElectricBlue else MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            TickSwitch(
-                                checked = tempoEnabled,
-                                onCheckedChange = { tempoEnabled = it },
+                    AnimatedVisibility(visible = tempoEnabled) {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+                            TempoStepperRow(
+                                label = "准备间隔",
+                                subtitle = "每次动作前缓冲（可设为 0 秒）",
+                                value = repPrepSec,
+                                unit = "秒",
+                                minVal = 0,
+                                maxVal = 30,
+                                onChange = { repPrepSec = it },
                             )
-                        }
-                        AnimatedVisibility(visible = tempoEnabled) {
-                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
-                                TempoStepperRow(
-                                    label = "准备间隔",
-                                    subtitle = "每次动作前缓冲（可设为 0 秒）",
-                                    value = repPrepSec,
-                                    unit = "秒",
-                                    minVal = 0,
-                                    maxVal = 30,
-                                    onChange = { repPrepSec = it },
-                                )
-                                HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
-                                TempoStepperRow(
-                                    label = "动作 / 离心",
-                                    subtitle = "每次动作受控时长",
-                                    value = repActionSec,
-                                    unit = "秒",
-                                    minVal = 1,
-                                    maxVal = 60,
-                                    onChange = { repActionSec = it },
-                                )
-                                HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
-                                Text("节拍提示方式", style = MaterialTheme.typography.bodyLarge)
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    TempoCueMode.entries.forEach { mode ->
-                                        SoftPill(
-                                            label = mode.label,
-                                            selected = tempoCueMode == mode,
-                                            onClick = { tempoCueMode = mode },
-                                        )
-                                    }
+                            HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+                            TempoStepperRow(
+                                label = "动作 / 离心",
+                                subtitle = "每次动作受控时长",
+                                value = repActionSec,
+                                unit = "秒",
+                                minVal = 1,
+                                maxVal = 60,
+                                onChange = { repActionSec = it },
+                            )
+                            HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+                            Text("节拍提示方式", style = MaterialTheme.typography.bodyLarge)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                TempoCueMode.entries.forEach { mode ->
+                                    SoftPill(
+                                        label = mode.label,
+                                        selected = tempoCueMode == mode,
+                                        onClick = { tempoCueMode = mode },
+                                    )
                                 }
                             }
                         }
@@ -479,23 +357,41 @@ fun TimerEditorScreen(
                 }
             }
 
-            // RM Progressive Overload settings (shown for all WORKOUT presets, hidden for LIFE)
-            AnimatedVisibility(visible = isWorkout) {
+            Text(
+                if (previewPreset.isFreeRepsMode) "动作不限时 · 组间休息共 ${TimerEngineMath.formatClock(previewPreset.totalRestSec)}"
+                else "预计总时长  ${TimerEngineMath.formatClock(previewPreset.totalDurationSec)}",
+                color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleMedium,
+            )
+            EditorRow("提醒方式", cueSummary) { showCues = !showCues }
+            if (showCues) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    CompactTickSwitchRow("声音提示", soundEnabled) { soundEnabled = it }
+                    CompactTickSwitchRow("震动提示", vibrationEnabled) { vibrationEnabled = it }
+                    CompactTickSwitchRow("最后 3 秒倒数", countdownEnabled) { countdownEnabled = it }
+                    CompactTickSwitchRow("计时时保持亮屏", keepScreenOn) { keepScreenOn = it }
+                }
+            }
+            if (isWorkout) {
+                EditorRow("训练设置", if (showAdvancedOptions) "收起" else "目标调整、冷身、语音") {
+                    showAdvancedOptions = !showAdvancedOptions
+                }
+            }
+            if (isWorkout && showAdvancedOptions) {
                 val unit = if (isRepsMode) "次" else "秒"
                 val stepOptions = if (isRepsMode) listOf(1, 2, 3) else listOf(5, 10, 15, 30)
                 val capOptions = if (isRepsMode) listOf(8, 10, 12, 15, 20) else listOf(30, 60, 90, 120)
 
-                TickCard(contentPadding = PaddingValues(18.dp)) {
+                TickCard(contentPadding = PaddingValues(vertical = 8.dp)) {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("RM 进阶规则", style = MaterialTheme.typography.titleMedium)
+                            Text("下次目标", style = MaterialTheme.typography.titleMedium)
                             Text(
-                                text = "训练结束后按「轻松 / 刚好 / 吃力」自动调整下次目标",
+                                text = "训练后可根据体感选择是否调整目标",
                                 style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        Text("每次进阶 / 降阶步长", style = MaterialTheme.typography.bodyLarge)
+                        Text("每次调整", style = MaterialTheme.typography.bodyLarge)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -508,14 +404,13 @@ fun TimerEditorScreen(
                                     selected = progressionStep == option,
                                     onClick = {
                                         progressionStep = option
-                                        stepCustomized = true
                                     },
                                 )
                             }
                         }
                         HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("进阶上限（可选）", style = MaterialTheme.typography.bodyLarge)
+                            Text("目标上限", style = MaterialTheme.typography.bodyLarge)
                             Text(
                                 text = "达到上限后提示切换更难的动作变式",
                                 style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
@@ -533,7 +428,7 @@ fun TimerEditorScreen(
                                 selected = maxTargetValue == null,
                                 onClick = { maxTargetValue = null },
                             )
-                            capOptions.forEach { cap ->
+                            capOptions.filter { it >= (if (isRepsMode) targetReps else workSec) }.forEach { cap ->
                                 val capLabel = if (isRepsMode) "${cap}次" else TimerEngineMath.formatCompactDuration(cap)
                                 SoftPill(
                                     label = capLabel,
@@ -546,14 +441,13 @@ fun TimerEditorScreen(
                 }
             }
 
-            // Running / Phase enhancements card (WORKOUT only, completely hidden for LIFE)
-            AnimatedVisibility(visible = isWorkout) {
-                TickCard(contentPadding = PaddingValues(18.dp)) {
+            if (isWorkout && showAdvancedOptions) {
+                TickCard(contentPadding = PaddingValues(vertical = 8.dp)) {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("阶段文案、冷身与语音", style = MaterialTheme.typography.titleMedium)
+                            Text("阶段名称、冷身与语音", style = MaterialTheme.typography.titleMedium)
                             Text(
-                                text = "快慢跑可一键套用「快跑 / 慢跑」，并开启耳机阶段播报",
+                                text = "选择跑步组合时自动开启阶段播报",
                                 style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -613,7 +507,7 @@ fun TimerEditorScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Column {
+                            Column(Modifier.weight(1f)) {
                                 Text("冷身 / 收尾", style = MaterialTheme.typography.bodyLarge)
                                 Text(
                                     text = "末组结束后追加缓冲倒计时（如慢走拉伸）",
@@ -650,90 +544,6 @@ fun TimerEditorScreen(
                 }
             }
 
-            // Live rhythm + total duration summary card
-            TickCard(
-                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
-                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 16.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = if (isRepsMode && !tempoEnabled) "预计休息总时长" else "预计总时长",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        )
-                        Text(
-                            text = buildString {
-                                if (isRepsMode && !tempoEnabled) {
-                                    append("动作不限时 · ${restLabel.trim().ifEmpty { "休息" }} ${TimerEngineMath.formatClock(totalRest)}")
-                                } else {
-                                    append("${workLabel.trim().ifEmpty { "动作" }} ${TimerEngineMath.formatClock(totalWork)} · ${restLabel.trim().ifEmpty { "休息" }} ${TimerEngineMath.formatClock(totalRest)}")
-                                }
-                                if (cooldownSec > 0) append(" · 冷身 ${TimerEngineMath.formatClock(cooldownSec.toLong())}")
-                            },
-                            style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
-                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f),
-                        )
-                    }
-                    Text(
-                        text = TimerEngineMath.formatClock(totalDuration),
-                        style = MaterialTheme.typography.headlineLarge.copy(
-                            fontSize = 30.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFeatureSettings = "tnum",
-                        ),
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-                Spacer(Modifier.height(12.dp))
-                IntervalRhythmBar(preset = previewPreset)
-            }
-
-            // Collapsible cue & screen-on card
-            TickCard {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(20.dp))
-                        .clickable { showAdvancedOptions = !showAdvancedOptions }
-                        .padding(horizontal = 18.dp, vertical = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("提醒方式", style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            text = cueSummary,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Icon(
-                        imageVector = if (showAdvancedOptions) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                        contentDescription = if (showAdvancedOptions) "收起" else "展开",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-
-                AnimatedVisibility(visible = showAdvancedOptions) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 18.dp, end = 18.dp, bottom = 14.dp),
-                    ) {
-                        HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
-                        CompactTickSwitchRow("声音提示", soundEnabled) { soundEnabled = it }
-                        CompactTickSwitchRow("震动提示", vibrationEnabled) { vibrationEnabled = it }
-                        CompactTickSwitchRow("最后 3 秒倒数", countdownEnabled) { countdownEnabled = it }
-                        CompactTickSwitchRow("计时时屏幕常亮", keepScreenOn) { keepScreenOn = it }
-                    }
-                }
-            }
-
             Spacer(Modifier.height(12.dp))
         }
     }
@@ -745,7 +555,7 @@ fun TimerEditorScreen(
             onDismissRequest = { activeSheet = null },
             sheetState = sheetState,
             containerColor = MaterialTheme.colorScheme.surface,
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp),
         ) {
             when (sheet) {
                 TimerParamSheet.PREPARE -> DurationSheetContent(
@@ -795,62 +605,11 @@ fun TimerEditorScreen(
                 )
                 TimerParamSheet.SETS -> SetsSheetContent(
                     sets = sets,
-                    onChange = { sets = it },
+                    onChange = { repeatSets = it },
                     onDone = { activeSheet = null },
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun ParamMetricTile(
-    title: String,
-    value: String,
-    caption: String,
-    dotColor: Color,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    TickCard(
-        modifier = modifier
-            .clip(RoundedCornerShape(20.dp))
-            .clickable(onClick = onClick),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(7.dp),
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(8.dp)
-                    .clip(CircleShape)
-                    .background(dotColor),
-            )
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium.copy(fontSize = 14.sp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = value,
-            style = MaterialTheme.typography.headlineLarge.copy(
-                fontSize = 28.sp,
-                fontWeight = FontWeight.Bold,
-                fontFeatureSettings = "tnum",
-            ),
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-        )
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = caption,
-            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
     }
 }
 
@@ -1175,7 +934,7 @@ private fun RepsSheetContent(
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("每组目标次数", style = MaterialTheme.typography.titleLarge)
             Text(
-                text = "1～200 次，按节拍播完后自动进入组间休息",
+                text = "设置每组目标，训练时可以微调实际次数",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

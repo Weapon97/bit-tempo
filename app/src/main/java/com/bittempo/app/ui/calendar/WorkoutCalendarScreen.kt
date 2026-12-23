@@ -24,14 +24,17 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.FitnessCenter
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -55,7 +58,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -72,6 +74,7 @@ import androidx.compose.ui.unit.sp
 import com.bittempo.app.domain.alarm.AlarmScheduleCalculator
 import com.bittempo.app.domain.model.ExerciseMode
 import com.bittempo.app.domain.model.PeriodicAlarm
+import com.bittempo.app.domain.model.TaskType
 import com.bittempo.app.domain.model.TimerPreset
 import com.bittempo.app.domain.model.TimerRuntimeState
 import com.bittempo.app.domain.model.WorkoutFeedback
@@ -100,7 +103,7 @@ private fun feedbackColor(feedback: WorkoutFeedback?): Color = when (feedback) {
     WorkoutFeedback.EASY -> FeedbackEasyColor
     WorkoutFeedback.JUST_RIGHT -> FeedbackRightColor
     WorkoutFeedback.HARD -> FeedbackHardColor
-    null -> BrandColors.Orange
+    null -> Color(0xFF8791A6)
 }
 
 private data class FilterOption(
@@ -125,14 +128,16 @@ fun WorkoutCalendarScreen(
 ) {
     val zone = remember { ZoneId.systemDefault() }
     val today = remember { LocalDate.now(zone) }
-    var displayedMonth by remember { mutableStateOf(YearMonth.from(today)) }
     var selectedDate by remember { mutableStateOf(today) }
+    val displayedMonth = YearMonth.from(selectedDate)
     var selectedFilter by remember { mutableStateOf<FilterOption>(FilterOption(null, null, "全部训练")) }
+    var showFilterMenu by remember { mutableStateOf(false) }
+    var showTrend by remember { mutableStateOf(false) }
     var showManualSheet by remember { mutableStateOf(false) }
     var logPendingDelete by remember { mutableStateOf<WorkoutLog?>(null) }
 
     val workoutPresets = remember(presets) { presets.filter { it.isWorkout } }
-    val workoutPresetIds = remember(workoutPresets) { workoutPresets.map { it.id }.toSet() }
+    val presetsById = remember(presets) { presets.associateBy { it.id } }
 
     // Build filter chips from active workout presets + any archived names still in logs
     val filterOptions = remember(workoutPresets, workoutLogs) {
@@ -161,15 +166,14 @@ fun WorkoutCalendarScreen(
         }
     }
 
-    val filteredAlarms = remember(alarms, workoutPresetIds, selectedFilter) {
+    val filteredAlarms = remember(alarms, presetsById, selectedFilter) {
         when {
             selectedFilter.presetId != null -> alarms.filter {
                 it.enabled && it.timerPresetId == selectedFilter.presetId
             }
             selectedFilter.presetName != null -> emptyList()
             else -> alarms.filter {
-                it.enabled && (it.taskType == com.bittempo.app.domain.model.TaskType.WORKOUT ||
-                    (it.timerPresetId != null && it.timerPresetId in workoutPresetIds))
+                it.enabled && it.effectiveTaskType(presetsById[it.timerPresetId]) == TaskType.WORKOUT
             }
         }
     }
@@ -223,132 +227,37 @@ fun WorkoutCalendarScreen(
             contentPadding = PaddingValues(
                 start = 20.dp,
                 end = 20.dp,
-                top = 14.dp,
+                top = 8.dp,
                 bottom = innerPadding.calculateBottomPadding() + 28.dp,
             ),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            // 1. Airy TickTick Header + compact manual backfill button
             item {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Column {
-                        Text(
-                            text = "训练日历",
-                            fontSize = 26.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onBackground,
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = "专注运动打卡与 RM 进阶轨迹",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Surface(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .clickable { showManualSheet = true },
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Add,
-                                contentDescription = "补卡",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Text(
-                                text = "补卡",
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                                color = MaterialTheme.colorScheme.primary,
-                            )
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("训练日历", fontSize = 23.sp, fontWeight = FontWeight.SemiBold)
+                    if (filterOptions.size > 1 || selectedFilter.presetId != null || selectedFilter.presetName != null) {
+                        Box(Modifier.weight(1f)) {
+                            TextButton(onClick = { showFilterMenu = true }, modifier = Modifier.align(Alignment.CenterEnd)) {
+                                Text(selectedFilter.label, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Icon(Icons.Default.KeyboardArrowDown, "筛选动作", Modifier.size(18.dp))
+                            }
+                            DropdownMenu(showFilterMenu, onDismissRequest = { showFilterMenu = false }) {
+                                filterOptions.forEach { option ->
+                                    DropdownMenuItem(text = { Text(option.label) }, onClick = {
+                                        selectedFilter = option
+                                        showFilterMenu = false
+                                    })
+                                }
+                            }
                         }
                     }
                 }
             }
-
-            if (runtimeTimerState.isActive) {
-                item {
-                    ActiveTimerBanner(
-                        runtimeState = runtimeTimerState,
-                        onReturnToTimer = onReturnToActiveTimer,
-                    )
-                }
+            if (runtimeTimerState.hasTimerEntry) {
+                item { ActiveTimerBanner(runtimeTimerState, onReturnToActiveTimer) }
             }
 
-            // 2. Preset filter pills
-            if (filterOptions.size > 1) {
-                item {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        filterOptions.forEach { option ->
-                            SoftPill(
-                                label = option.label,
-                                selected = selectedFilter == option,
-                                onClick = { selectedFilter = option },
-                            )
-                        }
-                    }
-                }
-            }
-
-            // 3. TickTick 3-column summary stats card
-            item {
-                TickCard(
-                    cornerRadius = 22.dp,
-                    contentPadding = PaddingValues(vertical = 16.dp, horizontal = 8.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        StatMetricColumn(
-                            label = "本月训练",
-                            value = "${summary.monthActiveDays}",
-                            unit = "天",
-                            caption = "${displayedMonth.monthValue} 月共 ${summary.monthSessionCount} 次",
-                            accent = BrandColors.Orange,
-                            modifier = Modifier.weight(1f),
-                        )
-                        VerticalHairline()
-                        StatMetricColumn(
-                            label = "周期连签",
-                            value = "${summary.cycleStreak}",
-                            unit = "次",
-                            caption = if (filteredAlarms.isNotEmpty()) "每${summary.streakIntervalDays}天内不断签" else "按${summary.streakIntervalDays}天窗口",
-                            accent = FeedbackEasyColor,
-                            modifier = Modifier.weight(1f),
-                        )
-                        VerticalHairline()
-                        StatMetricColumn(
-                            label = "累计训练",
-                            value = "${summary.totalSessionCount}",
-                            unit = "次",
-                            caption = "全部历史记录",
-                            accent = FeedbackRightColor,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                }
-            }
-
-            // 4. TickTick Borderless Monthly Calendar Card
+            // Keep the selected day in the visible month when paging.
             item {
                 MonthlyCalendarCard(
                     month = displayedMonth,
@@ -356,31 +265,27 @@ fun WorkoutCalendarScreen(
                     selectedDate = selectedDate,
                     logsByDate = logsByDate,
                     plannedDates = plannedDates,
-                    onPrevMonth = { displayedMonth = displayedMonth.minusMonths(1) },
-                    onNextMonth = { displayedMonth = displayedMonth.plusMonths(1) },
-                    onJumpToday = {
-                        displayedMonth = YearMonth.from(today)
-                        selectedDate = today
-                    },
+                    onPrevMonth = { selectedDate = selectedDate.minusMonths(1) },
+                    onNextMonth = { selectedDate = selectedDate.plusMonths(1) },
+                    onJumpToday = { selectedDate = today },
                     onSelectDate = { date -> selectedDate = date },
                 )
             }
 
-            // 5. Single-exercise RM progression trend chart
-            if (isSingleExerciseSelected && trendPoints.size >= 2) {
-                item {
-                    val isReps = selectedPreset?.exerciseMode == ExerciseMode.REPS ||
-                        filteredLogs.firstOrNull()?.exerciseMode == ExerciseMode.REPS
-                    val unit = if (isReps) "次" else "秒"
-                    ProgressionTrendCard(
-                        title = "${selectedFilter.label} · RM 进阶趋势",
-                        points = trendPoints,
-                        unit = unit,
+            item {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "${displayedMonth.monthValue}月 ${summary.monthActiveDays} 天 / ${summary.monthSessionCount} 次  ·  连签 ${summary.cycleStreak} 次  ·  累计 ${summary.totalSessionCount} 次",
+                        Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    if (trendPoints.size >= 2) {
+                        TextButton(onClick = { showTrend = true }) { Text("看趋势") }
+                    }
                 }
+                HorizontalDivider(Modifier.padding(top = 12.dp), color = MaterialTheme.colorScheme.outlineVariant)
             }
 
-            // 6. Selected date agenda header
             item {
                 val weekday = selectedDate.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.SIMPLIFIED_CHINESE)
                 val dateLabel = AlarmScheduleCalculator.formatShortDate(selectedDate, today.year)
@@ -396,54 +301,28 @@ fun WorkoutCalendarScreen(
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onBackground,
                     )
-                    Text(
-                        text = "+ 补录当天",
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable { showManualSheet = true }
-                            .padding(horizontal = 6.dp, vertical = 4.dp),
-                    )
+                    if (!selectedDate.isAfter(today)) {
+                        TextButton(onClick = { showManualSheet = true }) {
+                            Icon(Icons.Default.Add, null, Modifier.size(18.dp))
+                            Text("补卡")
+                        }
+                    }
                 }
             }
 
-            // 7. Day workout log cards (or serene empty card)
             if (selectedDayLogs.isEmpty()) {
                 item {
-                    TickCard(
-                        cornerRadius = 20.dp,
-                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 22.dp),
-                    ) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.FitnessCenter,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
-                                modifier = Modifier.size(28.dp),
-                            )
-                            Text(
-                                text = when {
-                                    selectedDate in plannedDates -> "这一天有计划中的运动训练"
-                                    else -> "当天暂无训练记录"
-                                },
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                TextButton(onClick = { showManualSheet = true }) {
-                                    Text("为这天补卡")
-                                }
-                                if (workoutPresets.isEmpty()) {
-                                    TextButton(onClick = onCreateWorkoutPreset) {
-                                        Text("新建运动预设")
-                                    }
-                                }
-                            }
+                    Column(Modifier.fillMaxWidth().padding(vertical = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            when {
+                                selectedDate in plannedDates -> "当天有训练计划"
+                                selectedDate.isAfter(today) -> "当天没有训练计划"
+                                else -> "当天暂无训练记录"
+                            },
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        if (workoutPresets.isEmpty()) {
+                            TextButton(onClick = onCreateWorkoutPreset) { Text("新建训练计时") }
                         }
                     }
                 }
@@ -460,13 +339,26 @@ fun WorkoutCalendarScreen(
         }
     }
 
-    if (showManualSheet) {
+    if (showTrend && trendPoints.size >= 2) {
+        ModalBottomSheet(
+            onDismissRequest = { showTrend = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+        ) {
+            val isReps = (selectedPreset?.exerciseMode ?: filteredLogs.firstOrNull()?.exerciseMode) == ExerciseMode.REPS
+            ProgressionTrendCard(
+                title = "${selectedFilter.label} · 目标变化", points = trendPoints,
+                unit = if (isReps) "次" else "秒",
+            )
+        }
+    }
+
+    if (showManualSheet && !selectedDate.isAfter(today)) {
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ModalBottomSheet(
             onDismissRequest = { showManualSheet = false },
             sheetState = sheetState,
             containerColor = MaterialTheme.colorScheme.surface,
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp),
         ) {
             ManualCheckInSheetContent(
                 targetDate = selectedDate,
@@ -504,63 +396,6 @@ fun WorkoutCalendarScreen(
 }
 
 @Composable
-private fun StatMetricColumn(
-    label: String,
-    value: String,
-    unit: String,
-    caption: String,
-    accent: Color,
-    modifier: Modifier = Modifier,
-) {
-    Column(
-        modifier = modifier,
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(2.dp),
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Row(verticalAlignment = Alignment.Bottom) {
-            Text(
-                text = value,
-                style = MaterialTheme.typography.headlineLarge.copy(
-                    fontSize = 28.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    fontFeatureSettings = "tnum",
-                ),
-                color = accent,
-            )
-            Spacer(Modifier.width(2.dp))
-            Text(
-                text = unit,
-                style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(bottom = 5.dp),
-            )
-        }
-        Text(
-            text = caption,
-            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 11.sp),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-@Composable
-private fun VerticalHairline() {
-    Box(
-        modifier = Modifier
-            .width(0.5.dp)
-            .height(48.dp)
-            .background(MaterialTheme.colorScheme.outlineVariant),
-    )
-}
-
-@Composable
 private fun MonthlyCalendarCard(
     month: YearMonth,
     today: LocalDate,
@@ -580,8 +415,8 @@ private fun MonthlyCalendarCard(
     val showJumpToday = month != YearMonth.from(today) || selectedDate != today
 
     TickCard(
-        cornerRadius = 24.dp,
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp),
+        cornerRadius = 0.dp,
+        contentPadding = PaddingValues(0.dp),
     ) {
         // Month switcher header
         Row(
@@ -699,7 +534,7 @@ private fun MonthlyCalendarCard(
                 Box(
                     modifier = Modifier
                         .size(8.dp)
-                        .border(1.2.dp, BrandColors.Orange.copy(alpha = 0.7f), CircleShape),
+                        .border(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.7f), CircleShape),
                 )
                 Text(
                     text = "计划",
@@ -733,16 +568,12 @@ private fun CalendarDayCell(
             .then(
                 when {
                     isSelected -> Modifier
-                        .shadow(4.dp, CircleShape, ambientColor = BrandColors.Orange.copy(alpha = 0.3f), spotColor = BrandColors.Orange.copy(alpha = 0.4f))
                         .clip(CircleShape)
-                        .background(BrandColors.Orange)
-                    completedColor != null -> Modifier
-                        .clip(CircleShape)
-                        .background(completedColor.copy(alpha = 0.14f))
+                        .background(MaterialTheme.colorScheme.primary)
                     isToday -> Modifier
-                        .border(1.5.dp, BrandColors.Orange, CircleShape)
+                        .border(1.5.dp, MaterialTheme.colorScheme.primary, CircleShape)
                     isPlanned -> Modifier
-                        .border(1.dp, BrandColors.Orange.copy(alpha = 0.45f), CircleShape)
+                        .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f), CircleShape)
                     else -> Modifier
                 }
             )
@@ -760,18 +591,17 @@ private fun CalendarDayCell(
                         fontFeatureSettings = "tnum",
                     ),
                     color = when {
-                        isSelected -> Color.White
-                        isToday -> BrandColors.Orange
-                        completedColor != null -> completedColor
+                        isSelected -> MaterialTheme.colorScheme.onPrimary
+                        isToday -> MaterialTheme.colorScheme.primary
                         else -> MaterialTheme.colorScheme.onSurface
                     },
                 )
-                if (completedColor != null && !isSelected) {
+                if (completedColor != null) {
                     Box(
                         modifier = Modifier
                             .size(4.dp)
                             .clip(CircleShape)
-                            .background(completedColor),
+                            .background(if (isSelected) MaterialTheme.colorScheme.onPrimary else completedColor),
                     )
                 }
             }
@@ -857,7 +687,7 @@ private fun ProgressionTrendCard(
         }
 
         Spacer(Modifier.height(14.dp))
-        val lineColor = BrandColors.Orange
+        val lineColor = MaterialTheme.colorScheme.primary
         val gridColor = MaterialTheme.colorScheme.outlineVariant
 
         Canvas(
@@ -1035,7 +865,7 @@ private fun WorkoutLogCard(
             }
             IconButton(
                 onClick = onDeleteRequest,
-                modifier = Modifier.size(34.dp),
+                modifier = Modifier.size(48.dp),
             ) {
                 Icon(
                     imageVector = Icons.Default.DeleteOutline,
@@ -1076,11 +906,12 @@ private fun ManualCheckInSheetContent(
         modifier = Modifier
             .fillMaxWidth()
             .navigationBarsPadding()
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 22.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text("手动补卡训练", style = MaterialTheme.typography.titleLarge)
+            Text("补记训练", style = MaterialTheme.typography.titleLarge)
             Text(
                 text = "记录日期：${AlarmScheduleCalculator.formatShortDate(targetDate, todayYear)}",
                 style = MaterialTheme.typography.bodyMedium,
@@ -1239,9 +1070,9 @@ private fun ManualCheckInSheetContent(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(52.dp),
-            shape = RoundedCornerShape(26.dp),
+            shape = RoundedCornerShape(12.dp),
         ) {
-            Text("保存补卡记录", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text("保存", fontSize = 16.sp, fontWeight = FontWeight.Bold)
         }
         Spacer(Modifier.height(6.dp))
     }
