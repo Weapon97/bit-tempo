@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.bittempo.app.domain.model.AudioFocusMode
 import com.bittempo.app.domain.model.BottomTab
+import com.bittempo.app.domain.model.CalendarScene
 import com.bittempo.app.domain.model.ThemeMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
@@ -23,6 +24,7 @@ private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(na
 data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val lastTab: BottomTab = BottomTab.ALARMS,
+    val lastCalendarScene: CalendarScene = CalendarScene.ALL,
     val use24Hour: Boolean = true,
     // Alarm defaults
     val defaultRingtoneUri: String? = null,
@@ -44,6 +46,7 @@ class SettingsRepository(private val context: Context) {
     private object Keys {
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val LAST_TAB = stringPreferencesKey("last_tab")
+        val LAST_CALENDAR_SCENE = stringPreferencesKey("last_calendar_scene")
         val USE_24_HOUR = booleanPreferencesKey("use_24_hour")
         val DEFAULT_RINGTONE_URI = stringPreferencesKey("default_ringtone_uri")
         val DEFAULT_ALARM_VIBRATION = booleanPreferencesKey("default_alarm_vibration")
@@ -66,6 +69,7 @@ class SettingsRepository(private val context: Context) {
             AppSettings(
                 themeMode = ThemeMode.fromKey(prefs[Keys.THEME_MODE]),
                 lastTab = BottomTab.fromRoute(prefs[Keys.LAST_TAB]),
+                lastCalendarScene = CalendarScene.fromKey(prefs[Keys.LAST_CALENDAR_SCENE]),
                 use24Hour = prefs[Keys.USE_24_HOUR] ?: true,
                 defaultRingtoneUri = prefs[Keys.DEFAULT_RINGTONE_URI]?.takeIf { it.isNotBlank() },
                 defaultAlarmVibration = prefs[Keys.DEFAULT_ALARM_VIBRATION] ?: true,
@@ -89,6 +93,10 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setLastTab(tab: BottomTab) {
         context.dataStore.edit { it[Keys.LAST_TAB] = tab.route }
+    }
+
+    suspend fun setLastCalendarScene(scene: CalendarScene) {
+        context.dataStore.edit { it[Keys.LAST_CALENDAR_SCENE] = scene.key }
     }
 
     suspend fun setUse24Hour(use24Hour: Boolean) {

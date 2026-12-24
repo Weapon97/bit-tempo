@@ -57,6 +57,7 @@ class AlarmRingingService : Service() {
             ACTION_TRIGGER -> {
                 val alarmId = intent.getLongExtra(EXTRA_ALARM_ID, -1L)
                 val isSnooze = intent.getBooleanExtra(EXTRA_IS_SNOOZE, false)
+                val scheduledAtMs = intent.getLongExtra(EXTRA_SCHEDULED_AT_MS, -1L)
                 // Promote to foreground immediately to satisfy Android 8+ SLA WITHOUT firing a premature
                 // fullScreenIntent while Room is still loading the alarm payload.
                 if (_activeAlarms.value.isEmpty()) {
@@ -71,7 +72,7 @@ class AlarmRingingService : Service() {
                     )
                 }
                 if (alarmId > 0L) {
-                    serviceScope.launch { handleTrigger(alarmId, isSnooze) }
+                    serviceScope.launch { handleTrigger(alarmId, isSnooze, scheduledAtMs) }
                 } else if (_activeAlarms.value.isEmpty()) {
                     stopSelfSafely()
                 }
@@ -94,9 +95,9 @@ class AlarmRingingService : Service() {
         return START_NOT_STICKY
     }
 
-    private suspend fun handleTrigger(alarmId: Long, isSnooze: Boolean) {
+    private suspend fun handleTrigger(alarmId: Long, isSnooze: Boolean, scheduledAtMs: Long) {
         val settings = app.settingsRepository.getSnapshot()
-        val item = app.repository.onAlarmTriggered(alarmId, isSnooze, settings.use24Hour)
+        val item = app.repository.onAlarmTriggered(alarmId, isSnooze, settings.use24Hour, scheduledAtMs)
         if (item == null) {
             if (_activeAlarms.value.isEmpty()) stopSelfSafely()
             return
@@ -404,6 +405,7 @@ class AlarmRingingService : Service() {
         const val ACTION_MUTE = "com.bittempo.app.action.ALARM_MUTE"
         const val EXTRA_ALARM_ID = "extra_alarm_id"
         const val EXTRA_IS_SNOOZE = "extra_is_snooze"
+        const val EXTRA_SCHEDULED_AT_MS = "extra_scheduled_at_ms"
 
         private val _activeAlarms = MutableStateFlow<List<RingingAlarmItem>>(emptyList())
         val activeAlarmsFlow: StateFlow<List<RingingAlarmItem>> = _activeAlarms.asStateFlow()

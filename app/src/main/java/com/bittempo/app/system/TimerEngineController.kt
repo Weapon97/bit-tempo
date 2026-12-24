@@ -15,6 +15,7 @@ import com.bittempo.app.domain.model.TimerRuntimeState
 import com.bittempo.app.domain.model.WorkoutFeedback
 import com.bittempo.app.domain.timer.TimerEngineMath
 import com.bittempo.app.domain.workout.actualTotalReps
+import com.bittempo.app.domain.workout.completedLifeTimer
 import com.bittempo.app.domain.workout.completedWorkout
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -42,6 +43,7 @@ class TimerEngineController(
     // Queue Room writes in event order, including a restart immediately after finishing.
     private val writes = Mutex()
     private var completedLog: Pair<String, Long>? = null
+    private var completedLifeTaskId: String? = null
 
     private fun enqueueWrite(block: suspend () -> Unit) {
         scope.launch { writes.withLock { block() } }
@@ -164,21 +166,40 @@ class TimerEngineController(
         if (updated.phase.isActiveTask) {
             persistStateAsync(updated, nowElapsed, nowWall)
         } else if (updated.phase == TimerPhase.FINISHED) {
-            updateResult(updated)
+            updateActualReps(updated)
         }
     }
 
-    private fun updateResult(state: TimerRuntimeState, feedback: WorkoutFeedback? = null) {
+    private fun updateActualReps(state: TimerRuntimeState) {
         enqueueWrite {
             val (_, id) = completedLog?.takeIf { it.first == state.taskId } ?: return@enqueueWrite
-            repository.updateWorkoutResult(id, state.actualTotalReps, feedback)
+            repository.updateWorkoutActualReps(id, state.actualTotalReps)
+        }
+    }
+
+    private fun writeFeedback(taskId: String, feedback: WorkoutFeedback?) {
+        enqueueWrite {
+            val (_, id) = completedLog?.takeIf { it.first == taskId } ?: return@enqueueWrite
+            repository.updateWorkoutFeedback(id, feedback)
+        }
+    }
+
+    fun setWorkoutFeedback(taskId: String, feedback: WorkoutFeedback?) {
+        val accepted = synchronized(lock) {
+            val current = _state.value
+            if (current.taskId != taskId || current.phase != TimerPhase.FINISHED) return@synchronized false
+            _state.value = current.copy(selectedFeedback = feedback)
+            true
+        }
+        if (accepted) {
+            writeFeedback(taskId, feedback)
         }
     }
 
     fun confirmWorkout(taskId: String, feedback: WorkoutFeedback): Boolean {
         val current = _state.value
         if (current.taskId != taskId || current.phase != TimerPhase.FINISHED) return false
-        updateResult(current, feedback)
+        writeFeedback(taskId, feedback)
         stopAndClear()
         return true
     }
@@ -273,6 +294,14 @@ class TimerEngineController(
             if (log != null) {
                 if (completedLog?.first != state.taskId) {
                     completedLog = state.taskId to repository.finishWorkout(log)
+                }
+                return@enqueueWrite
+            }
+            val lifeLog = state.completedLifeTimer(nowWall)
+            if (lifeLog != null) {
+                if (completedLifeTaskId != state.taskId) {
+                    completedLifeTaskId = state.taskId
+                    repository.finishLifeTimer(lifeLog)
                 }
                 return@enqueueWrite
             }

@@ -167,6 +167,34 @@ object AlarmScheduleCalculator {
     }
 
     /**
+     * Resolves the planned cycle occurrence closest to [now] when a trigger intent lacks
+     * an explicit scheduled timestamp (e.g. a pending alarm created before DB v6).
+     */
+    fun findTriggeredOccurrence(
+        startDate: LocalDate,
+        alarmTime: LocalTime,
+        intervalDays: Int,
+        now: Instant,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): ZonedDateTime {
+        val safeInterval = intervalDays.coerceAtLeast(1).toLong()
+        val nowZdt = now.atZone(zone)
+        val nowDate = nowZdt.toLocalDate()
+        val nowMs = now.toEpochMilli()
+
+        val candidates = (-1L..1L)
+            .map { nowDate.plusDays(it) }
+            .filter { day ->
+                val diff = ChronoUnit.DAYS.between(startDate, day)
+                diff >= 0 && diff % safeInterval == 0L
+            }
+            .map { day -> ZonedDateTime.of(day, alarmTime, zone) }
+
+        return candidates.minByOrNull { kotlin.math.abs(it.toInstant().toEpochMilli() - nowMs) }
+            ?: ZonedDateTime.of(nowDate, alarmTime, zone)
+    }
+
+    /**
      * Computes the next N planned occurrences starting from [now] (for preview).
      */
     fun computeUpcomingOccurrences(

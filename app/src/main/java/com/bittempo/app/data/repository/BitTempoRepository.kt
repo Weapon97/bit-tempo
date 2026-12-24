@@ -2,11 +2,16 @@ package com.bittempo.app.data.repository
 
 import androidx.room.withTransaction
 import com.bittempo.app.data.db.ActiveTimerStateEntity
+import com.bittempo.app.data.db.AlarmEventEntity
 import com.bittempo.app.data.db.AppDatabase
+import com.bittempo.app.data.db.LifeTimerLogEntity
 import com.bittempo.app.data.db.PeriodicAlarmEntity
 import com.bittempo.app.data.db.TimerPresetEntity
 import com.bittempo.app.data.db.WorkoutLogEntity
 import com.bittempo.app.domain.alarm.AlarmScheduleCalculator
+import com.bittempo.app.domain.model.AlarmEvent
+import com.bittempo.app.domain.model.AlarmEventStatus
+import com.bittempo.app.domain.model.LifeTimerLog
 import com.bittempo.app.domain.model.PeriodicAlarm
 import com.bittempo.app.domain.model.RingingAlarmItem
 import com.bittempo.app.domain.model.TimerPreset
@@ -17,6 +22,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import java.time.Instant
 import java.time.ZoneId
+import java.time.ZonedDateTime
 
 data class SaveAlarmResult(
     val alarmId: Long,
@@ -32,6 +38,8 @@ class BitTempoRepository(
     private val presetDao = db.timerPresetDao()
     private val activeTimerDao = db.activeTimerStateDao()
     private val workoutLogDao = db.workoutLogDao()
+    private val alarmEventDao = db.alarmEventDao()
+    private val lifeTimerLogDao = db.lifeTimerLogDao()
 
     val alarmsFlow: Flow<List<PeriodicAlarm>> = alarmDao.observeAll().map { list ->
         list.map { it.toDomain() }
@@ -45,6 +53,14 @@ class BitTempoRepository(
         list.map { it.toDomain() }
     }
 
+    val alarmEventsFlow: Flow<List<AlarmEvent>> = alarmEventDao.observeAll().map { list ->
+        list.map { it.toDomain() }
+    }
+
+    val lifeTimerLogsFlow: Flow<List<LifeTimerLog>> = lifeTimerLogDao.observeAll().map { list ->
+        list.map { it.toDomain() }
+    }
+
     suspend fun getAlarm(id: Long): PeriodicAlarm? = alarmDao.getById(id)?.toDomain()
 
     suspend fun getPreset(id: Long): TimerPreset? = presetDao.getById(id)?.toDomain()
@@ -55,6 +71,7 @@ class BitTempoRepository(
     suspend fun saveAlarm(alarm: PeriodicAlarm): SaveAlarmResult {
         val now = Instant.now()
         val nowMs = now.toEpochMilli()
+        val zone = ZoneId.systemDefault()
         val existing = if (alarm.id > 0L) alarmDao.getById(alarm.id)?.toDomain() else null
 
         // Clear skip/snooze if schedule base changed; preserve skip if only metadata changed (PRD 3.6)
@@ -75,7 +92,7 @@ class BitTempoRepository(
         )
 
         val effective = if (cleanedAlarm.enabled) {
-            AlarmScheduleCalculator.computeEffectiveSchedule(cleanedAlarm, now, ZoneId.systemDefault())
+            AlarmScheduleCalculator.computeEffectiveSchedule(cleanedAlarm, now, zone)
         } else {
             null
         }
@@ -86,11 +103,59 @@ class BitTempoRepository(
             nextTriggerAt = effective?.triggerAtMillis,
         )
 
-        val savedId = if (finalAlarm.id > 0L) {
-            alarmDao.update(PeriodicAlarmEntity.fromDomain(finalAlarm))
-            finalAlarm.id
-        } else {
-            alarmDao.insert(PeriodicAlarmEntity.fromDomain(finalAlarm))
+        val savedId = db.withTransaction {
+            val id = if (finalAlarm.id > 0L) {
+                alarmDao.update(PeriodicAlarmEntity.fromDomain(finalAlarm))
+                finalAlarm.id
+            } else {
+                alarmDao.insert(PeriodicAlarmEntity.fromDomain(finalAlarm))
+            }
+
+            // Sync future SKIPPED calendar event with the alarm's active skip state.
+            // Past SKIPPED events (scheduledAtWallMs <= nowMs) are always preserved as history.
+            val activeSkipDate = finalAlarm.skippedDate
+            if (finalAlarm.enabled && activeSkipDate != null) {
+                val linkedPreset = finalAlarm.timerPresetId?.let { presetDao.getById(it)?.toDomain() }
+                val effectiveTaskType = finalAlarm.effectiveTaskType(linkedPreset)
+                val skipScheduledAtMs = ZonedDateTime.of(activeSkipDate, finalAlarm.alarmTime, zone)
+                    .toInstant()
+                    .toEpochMilli()
+                if (skipScheduledAtMs > nowMs) {
+                    if (existing?.skippedDate != null && existing.skippedDate != activeSkipDate) {
+                        alarmEventDao.deleteFutureSkippedForAlarm(id, nowMs)
+                    }
+                    val updatedRows = alarmEventDao.updateFutureSkippedMeta(
+                        alarmId = id,
+                        scheduledDateIso = activeSkipDate.toString(),
+                        alarmName = finalAlarm.name,
+                        taskType = effectiveTaskType.name,
+                        presetId = linkedPreset?.id,
+                        intervalDays = finalAlarm.intervalDays,
+                        nowMs = nowMs,
+                    )
+                    if (updatedRows == 0) {
+                        alarmEventDao.insertReplace(
+                            AlarmEventEntity(
+                                eventKey = "SKIPPED:$id:$activeSkipDate",
+                                alarmId = id,
+                                presetId = linkedPreset?.id,
+                                alarmName = finalAlarm.name,
+                                taskType = effectiveTaskType.name,
+                                status = AlarmEventStatus.SKIPPED.name,
+                                isSnooze = false,
+                                scheduledDateIso = activeSkipDate.toString(),
+                                scheduledAtWallMs = skipScheduledAtMs,
+                                occurredAtWallMs = nowMs,
+                                dateIso = activeSkipDate.toString(),
+                                intervalDays = finalAlarm.intervalDays,
+                            )
+                        )
+                    }
+                }
+            } else if (existing != null) {
+                alarmEventDao.deleteFutureSkippedForAlarm(id, nowMs)
+            }
+            id
         }
 
         // Cancel old schedules before scheduling fresh ones (AT16)
@@ -178,8 +243,13 @@ class BitTempoRepository(
     }
 
     suspend fun deleteAlarm(alarmId: Long) {
+        val nowMs = System.currentTimeMillis()
         alarmScheduler.cancelAllForAlarm(alarmId)
-        alarmDao.deleteById(alarmId)
+        db.withTransaction {
+            // Remove only unpassed future skips; historical alarm_events remain intact (PRD 6.4 / DC10).
+            alarmEventDao.deleteFutureSkippedForAlarm(alarmId, nowMs)
+            alarmDao.deleteById(alarmId)
+        }
     }
 
     suspend fun scheduleSnooze(alarmId: Long, minutes: Int): Long? {
@@ -214,80 +284,143 @@ class BitTempoRepository(
         return snoozeTarget
     }
 
-    suspend fun onAlarmTriggered(alarmId: Long, isSnooze: Boolean, use24Hour: Boolean): RingingAlarmItem? {
-        val alarm = getAlarm(alarmId) ?: return null
-        if (!alarm.enabled) return null
-
+    suspend fun onAlarmTriggered(
+        alarmId: Long,
+        isSnooze: Boolean,
+        use24Hour: Boolean,
+        scheduledAtWallMs: Long = -1L,
+    ): RingingAlarmItem? {
         val now = Instant.now()
         val nowMs = now.toEpochMilli()
         val zone = ZoneId.systemDefault()
 
-        val activeSkip = if (
-            AlarmScheduleCalculator.isSkippedDateActive(
+        val result = db.withTransaction {
+            val alarm = alarmDao.getById(alarmId)?.toDomain() ?: return@withTransaction null
+            if (!alarm.enabled) return@withTransaction null
+
+            // Resolve linked timer preset; clean dangling reference if unexpectedly missing (PRD 5.3)
+            var linkedPreset: TimerPreset? = null
+            if (alarm.timerPresetId != null) {
+                linkedPreset = presetDao.getById(alarm.timerPresetId)?.toDomain()
+                if (linkedPreset == null) {
+                    alarmDao.update(PeriodicAlarmEntity.fromDomain(alarm.copy(timerPresetId = null, updatedAt = nowMs)))
+                }
+            }
+
+            val resolvedScheduledAtMs: Long
+            val scheduledDate = when {
+                scheduledAtWallMs > 0L -> {
+                    resolvedScheduledAtMs = scheduledAtWallMs
+                    Instant.ofEpochMilli(scheduledAtWallMs).atZone(zone).toLocalDate()
+                }
+                isSnooze -> {
+                    resolvedScheduledAtMs = alarm.snoozeUntil ?: (nowMs / 60_000L * 60_000L)
+                    Instant.ofEpochMilli(resolvedScheduledAtMs).atZone(zone).toLocalDate()
+                }
+                else -> {
+                    val occurrence = AlarmScheduleCalculator.findTriggeredOccurrence(
+                        startDate = alarm.startDate,
+                        alarmTime = alarm.alarmTime,
+                        intervalDays = alarm.intervalDays,
+                        now = now,
+                        zone = zone,
+                    )
+                    resolvedScheduledAtMs = occurrence.toInstant().toEpochMilli()
+                    occurrence.toLocalDate()
+                }
+            }
+
+            val eventKey = "${if (isSnooze) "SNOOZE" else "NORMAL"}:${alarm.id}:$resolvedScheduledAtMs"
+            val effectiveTaskType = alarm.effectiveTaskType(linkedPreset)
+            val insertedEventId = alarmEventDao.insertIgnore(
+                AlarmEventEntity(
+                    eventKey = eventKey,
+                    alarmId = alarm.id,
+                    presetId = linkedPreset?.id,
+                    alarmName = alarm.name,
+                    taskType = effectiveTaskType.name,
+                    status = AlarmEventStatus.TRIGGERED.name,
+                    isSnooze = isSnooze,
+                    scheduledDateIso = scheduledDate.toString(),
+                    scheduledAtWallMs = resolvedScheduledAtMs,
+                    occurredAtWallMs = nowMs,
+                    dateIso = now.atZone(zone).toLocalDate().toString(),
+                    intervalDays = alarm.intervalDays,
+                )
+            )
+            // Deduplicate repeated broadcasts for the exact same round (PRD 6.4 / DC05)
+            if (insertedEventId == -1L) {
+                return@withTransaction null
+            }
+
+            val activeSkip = if (
+                AlarmScheduleCalculator.isSkippedDateActive(
+                    startDate = alarm.startDate,
+                    alarmTime = alarm.alarmTime,
+                    intervalDays = alarm.intervalDays,
+                    skippedDate = alarm.skippedDate,
+                    now = now,
+                    zone = zone,
+                )
+            ) alarm.skippedDate else null
+
+            // Schedule next normal occurrence strictly after both now and the triggered occurrence
+            val searchAfter = if (!isSnooze && resolvedScheduledAtMs > nowMs) {
+                Instant.ofEpochMilli(resolvedScheduledAtMs).plusSeconds(1)
+            } else {
+                now.plusSeconds(1)
+            }
+            val nextNormal = AlarmScheduleCalculator.computeNextOccurrence(
                 startDate = alarm.startDate,
                 alarmTime = alarm.alarmTime,
                 intervalDays = alarm.intervalDays,
-                skippedDate = alarm.skippedDate,
-                now = now,
+                now = searchAfter,
                 zone = zone,
+                skipDate = activeSkip,
             )
-        ) alarm.skippedDate else null
+            val nextNormalMs = nextNormal.toInstant().toEpochMilli()
 
-        // Schedule next normal occurrence immediately so trigger handling never shifts the cycle
-        val nextNormal = AlarmScheduleCalculator.computeNextOccurrence(
-            startDate = alarm.startDate,
-            alarmTime = alarm.alarmTime,
-            intervalDays = alarm.intervalDays,
-            now = now.plusSeconds(1),
-            zone = zone,
-            skipDate = activeSkip,
-        )
-        val nextNormalMs = nextNormal.toInstant().toEpochMilli()
-
-        val clearedSnooze = if (isSnooze || (alarm.snoozeUntil != null && alarm.snoozeUntil <= nowMs)) {
-            null
-        } else {
-            alarm.snoozeUntil
-        }
-
-        val effectiveNext = if (clearedSnooze != null && clearedSnooze < nextNormalMs) {
-            clearedSnooze
-        } else {
-            nextNormalMs
-        }
-
-        alarmDao.updateScheduleFields(
-            id = alarm.id,
-            nextTriggerAt = effectiveNext,
-            skippedDateIso = activeSkip?.toString(),
-            snoozeUntil = clearedSnooze,
-            updatedAt = nowMs,
-        )
-        alarmScheduler.scheduleNormal(alarm.id, nextNormalMs)
-
-        // Resolve linked timer preset; clean dangling reference if unexpectedly missing (PRD 5.3)
-        var linkedPreset: TimerPreset? = null
-        if (alarm.timerPresetId != null) {
-            linkedPreset = getPreset(alarm.timerPresetId)
-            if (linkedPreset == null) {
-                alarmDao.update(PeriodicAlarmEntity.fromDomain(alarm.copy(timerPresetId = null, updatedAt = nowMs)))
+            val clearedSnooze = if (isSnooze || (alarm.snoozeUntil != null && alarm.snoozeUntil <= nowMs)) {
+                null
+            } else {
+                alarm.snoozeUntil
             }
-        }
 
-        return RingingAlarmItem(
-            alarmId = alarm.id,
-            alarmName = alarm.name,
-            remark = alarm.remark,
-            alarmTimeLabel = AlarmScheduleCalculator.formatTime(alarm.alarmTime, use24Hour),
-            intervalLabel = AlarmScheduleCalculator.formatIntervalLabel(alarm.intervalDays),
-            snoozeMinutes = alarm.snoozeMinutes,
-            soundEnabled = alarm.soundEnabled,
-            vibrationEnabled = alarm.vibrationEnabled,
-            ringtoneUri = alarm.ringtoneUri,
-            isSnooze = isSnooze,
-            linkedPreset = linkedPreset,
-            triggeredAtWallMs = nowMs,
-        )
+            val effectiveNext = if (clearedSnooze != null && clearedSnooze < nextNormalMs) {
+                clearedSnooze
+            } else {
+                nextNormalMs
+            }
+
+            alarmDao.updateScheduleFields(
+                id = alarm.id,
+                nextTriggerAt = effectiveNext,
+                skippedDateIso = activeSkip?.toString(),
+                snoozeUntil = clearedSnooze,
+                updatedAt = nowMs,
+            )
+
+            Pair(
+                nextNormalMs,
+                RingingAlarmItem(
+                    alarmId = alarm.id,
+                    alarmName = alarm.name,
+                    remark = alarm.remark,
+                    alarmTimeLabel = AlarmScheduleCalculator.formatTime(alarm.alarmTime, use24Hour),
+                    intervalLabel = AlarmScheduleCalculator.formatIntervalLabel(alarm.intervalDays),
+                    snoozeMinutes = alarm.snoozeMinutes,
+                    soundEnabled = alarm.soundEnabled,
+                    vibrationEnabled = alarm.vibrationEnabled,
+                    ringtoneUri = alarm.ringtoneUri,
+                    isSnooze = isSnooze,
+                    linkedPreset = linkedPreset,
+                    triggeredAtWallMs = nowMs,
+                ),
+            )
+        } ?: return null
+
+        alarmScheduler.scheduleNormal(result.second.alarmId, result.first)
+        return result.second
     }
 
     suspend fun rescheduleAllEnabledAlarms(): Boolean {
@@ -345,6 +478,7 @@ class BitTempoRepository(
             db.withTransaction {
                 presetDao.update(TimerPresetEntity.fromDomain(cleaned))
                 workoutLogDao.updatePresetName(cleaned.id, cleaned.name)
+                lifeTimerLogDao.updatePresetName(cleaned.id, cleaned.name)
             }
             cleaned.id
         } else {
@@ -361,6 +495,7 @@ class BitTempoRepository(
         db.withTransaction {
             presetDao.getById(presetId)?.let { existing ->
                 workoutLogDao.updatePresetName(presetId, existing.name)
+                lifeTimerLogDao.updatePresetName(presetId, existing.name)
             }
             alarmDao.clearPresetLinks(presetId, nowMs)
             presetDao.deleteById(presetId)
@@ -379,8 +514,17 @@ class BitTempoRepository(
         addWorkoutLog(log)
     }
 
-    suspend fun updateWorkoutResult(id: Long, reps: Int?, feedback: WorkoutFeedback?) {
-        workoutLogDao.updateResult(id, reps, feedback?.name)
+    suspend fun finishLifeTimer(log: LifeTimerLog): Long = db.withTransaction {
+        activeTimerDao.clear()
+        addLifeTimerLog(log)
+    }
+
+    suspend fun updateWorkoutActualReps(id: Long, reps: Int?) {
+        workoutLogDao.updateActualReps(id, reps)
+    }
+
+    suspend fun updateWorkoutFeedback(id: Long, feedback: WorkoutFeedback?) {
+        workoutLogDao.updateFeedback(id, feedback?.name)
     }
 
     suspend fun addWorkoutLog(log: WorkoutLog): Long {
@@ -392,6 +536,16 @@ class BitTempoRepository(
             totalDurationSec = log.totalDurationSec.coerceAtLeast(0L),
         )
         return workoutLogDao.insert(WorkoutLogEntity.fromDomain(cleaned))
+    }
+
+    suspend fun addLifeTimerLog(log: LifeTimerLog): Long {
+        val resolvedName = log.presetId?.let { presetDao.getById(it)?.name } ?: log.presetName
+        val cleaned = log.copy(
+            presetName = resolvedName.trim().ifEmpty { "计时" }.take(30),
+            totalDurationSec = log.totalDurationSec.coerceAtLeast(0L),
+            completedSets = log.completedSets.coerceAtLeast(1),
+        )
+        return lifeTimerLogDao.insertIgnore(LifeTimerLogEntity.fromDomain(cleaned))
     }
 
     suspend fun deleteWorkoutLog(id: Long) = workoutLogDao.deleteById(id)

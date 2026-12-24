@@ -13,8 +13,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         TimerPresetEntity::class,
         ActiveTimerStateEntity::class,
         WorkoutLogEntity::class,
+        AlarmEventEntity::class,
+        LifeTimerLogEntity::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -22,6 +24,8 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun timerPresetDao(): TimerPresetDao
     abstract fun activeTimerStateDao(): ActiveTimerStateDao
     abstract fun workoutLogDao(): WorkoutLogDao
+    abstract fun alarmEventDao(): AlarmEventDao
+    abstract fun lifeTimerLogDao(): LifeTimerLogDao
 
     companion object {
         val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -100,12 +104,76 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE workout_logs ADD COLUMN durationSource TEXT NOT NULL DEFAULT 'MEASURED'")
+                db.execSQL("ALTER TABLE workout_logs ADD COLUMN hasRecordedTime INTEGER NOT NULL DEFAULT 1")
+                db.execSQL(
+                    """
+                    UPDATE workout_logs
+                    SET hasRecordedTime = 0,
+                        durationSource = CASE WHEN totalDurationSec > 0 THEN 'ESTIMATED' ELSE 'UNKNOWN' END
+                    WHERE isManual = 1
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    UPDATE workout_logs
+                    SET durationSource = 'UNKNOWN'
+                    WHERE isManual = 0 AND totalDurationSec <= 0
+                    """.trimIndent()
+                )
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS alarm_events (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        eventKey TEXT NOT NULL,
+                        alarmId INTEGER,
+                        presetId INTEGER,
+                        alarmName TEXT NOT NULL,
+                        taskType TEXT NOT NULL,
+                        status TEXT NOT NULL,
+                        isSnooze INTEGER NOT NULL,
+                        scheduledDateIso TEXT NOT NULL,
+                        scheduledAtWallMs INTEGER NOT NULL,
+                        occurredAtWallMs INTEGER NOT NULL,
+                        dateIso TEXT NOT NULL,
+                        intervalDays INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_alarm_events_eventKey ON alarm_events (eventKey)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_alarm_events_dateIso ON alarm_events (dateIso)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_alarm_events_alarmId ON alarm_events (alarmId)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS life_timer_logs (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        runTaskId TEXT NOT NULL,
+                        presetId INTEGER,
+                        presetName TEXT NOT NULL,
+                        sourceAlarmId INTEGER,
+                        dateIso TEXT NOT NULL,
+                        completedAtWallMs INTEGER NOT NULL,
+                        totalDurationSec INTEGER NOT NULL,
+                        completedSets INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_life_timer_logs_runTaskId ON life_timer_logs (runTaskId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_life_timer_logs_dateIso ON life_timer_logs (dateIso)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_life_timer_logs_presetId ON life_timer_logs (presetId)")
+            }
+        }
+
         fun build(context: Context): AppDatabase = Room.databaseBuilder(
             context.applicationContext,
             AppDatabase::class.java,
             "bittempo.db",
         )
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
             .build()
     }
 }

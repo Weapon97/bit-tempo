@@ -117,6 +117,7 @@ fun TimerExecutionScreen(
     onNavigateBackToList: () -> Unit,
     onAdjustSetReps: (Int, Int) -> Unit = { _, _ -> },
     onCompleteFreeRepsSet: () -> Unit = {},
+    onSelectWorkoutFeedback: (WorkoutFeedback?) -> Unit = {},
     onApplyWorkoutFeedback: (TimerPreset, List<Long>, WorkoutFeedback, String) -> Unit,
 ) {
     val context = LocalContext.current
@@ -192,10 +193,12 @@ fun TimerExecutionScreen(
                     snapshot = snapshot,
                     basePreset = currentPreset ?: presetFromSnapshot(snapshot),
                     completedRepsBySet = runtimeState.completedRepsBySet,
+                    selectedFeedback = runtimeState.selectedFeedback,
                     displayTotalDurationSec = TimerEngineMath.actualTotalDurationSec(runtimeState),
                     linkedEnabledAlarms = linkedEnabledAlarms,
                     atmosphere = atmosphere,
                     onAdjustSetReps = onAdjustSetReps,
+                    onSelectFeedback = onSelectWorkoutFeedback,
                     onApplyFeedback = onApplyWorkoutFeedback,
                     onRestart = onRestartFinished,
                     onBackToList = onStopAndExit,
@@ -871,10 +874,12 @@ private fun WorkoutFinishedContent(
     snapshot: TimerRunSnapshot,
     basePreset: TimerPreset,
     completedRepsBySet: Map<Int, Int>,
+    selectedFeedback: WorkoutFeedback?,
     displayTotalDurationSec: Long,
     linkedEnabledAlarms: List<PeriodicAlarm>,
     atmosphere: PhaseAtmosphere,
     onAdjustSetReps: (Int, Int) -> Unit,
+    onSelectFeedback: (WorkoutFeedback?) -> Unit,
     onApplyFeedback: (TimerPreset, List<Long>, WorkoutFeedback, String) -> Unit,
     onRestart: () -> Unit,
     onBackToList: () -> Unit,
@@ -886,7 +891,6 @@ private fun WorkoutFinishedContent(
             null
         }
     }
-    var selectedFeedback by remember { mutableStateOf<WorkoutFeedback?>(null) }
     var postponeEnabled by remember { mutableStateOf(false) }
 
     val preview = remember(basePreset, selectedFeedback, completedRepsBySet) {
@@ -1018,7 +1022,7 @@ private fun WorkoutFinishedContent(
                 val selected = selectedFeedback == tier
                 Surface(
                     modifier = Modifier.weight(1f),
-                    onClick = { selectedFeedback = if (selected) null else tier },
+                    onClick = { onSelectFeedback(if (selected) null else tier) },
                     shape = RoundedCornerShape(10.dp),
                     color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
                     contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
@@ -1027,11 +1031,18 @@ private fun WorkoutFinishedContent(
                 }
             }
         }
-        if (selectedFeedback == null) {
-            val hint = suggestedFeedback?.let { "根据实际次数，建议选「${it.label}」" }
-                ?: "可选，确认后才会调整下次目标"
-            Text(hint, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        val feedbackHint = if (selectedFeedback == null) {
+            suggestedFeedback?.let { "根据实际次数，建议选「${it.label}」；点击即记录到本次训练" }
+                ?: "可选，点击即记录到本次训练；点下方按钮才会调整下次目标"
+        } else {
+            "已记录本次体感「${selectedFeedback.label}」（再次点击可取消），点下方按钮可应用到下次训练"
         }
+        Text(
+            text = feedbackHint,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
 
         // Live progression preview + cap hint + postpone alarm toggle
         preview?.let { p ->

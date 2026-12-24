@@ -98,7 +98,9 @@ interface WorkoutLogDao {
             w.actualTotalReps,
             w.totalDurationSec,
             w.feedback,
-            w.isManual
+            w.isManual,
+            w.durationSource,
+            w.hasRecordedTime
         FROM workout_logs w
         LEFT JOIN timer_presets p ON w.presetId = p.id
         ORDER BY w.dateIso DESC, w.completedAtWallMs DESC
@@ -112,9 +114,81 @@ interface WorkoutLogDao {
     @Query("UPDATE workout_logs SET presetName = :presetName WHERE presetId = :presetId AND presetName != :presetName")
     suspend fun updatePresetName(presetId: Long, presetName: String)
 
-    @Query("UPDATE workout_logs SET actualTotalReps = :reps, feedback = COALESCE(:feedback, feedback) WHERE id = :id AND isManual = 0")
-    suspend fun updateResult(id: Long, reps: Int?, feedback: String?)
+    @Query("UPDATE workout_logs SET actualTotalReps = :reps WHERE id = :id AND isManual = 0")
+    suspend fun updateActualReps(id: Long, reps: Int?)
+
+    @Query("UPDATE workout_logs SET feedback = :feedback WHERE id = :id AND isManual = 0")
+    suspend fun updateFeedback(id: Long, feedback: String?)
 
     @Query("DELETE FROM workout_logs WHERE id = :id")
+    suspend fun deleteById(id: Long)
+}
+
+@Dao
+interface AlarmEventDao {
+    @Query("SELECT * FROM alarm_events ORDER BY dateIso DESC, occurredAtWallMs DESC, id DESC")
+    fun observeAll(): Flow<List<AlarmEventEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertIgnore(entity: AlarmEventEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertReplace(entity: AlarmEventEntity): Long
+
+    @Query("DELETE FROM alarm_events WHERE alarmId = :alarmId AND status = 'SKIPPED' AND scheduledDateIso = :scheduledDateIso")
+    suspend fun deleteSkippedForAlarmAndDate(alarmId: Long, scheduledDateIso: String)
+
+    @Query("DELETE FROM alarm_events WHERE alarmId = :alarmId AND status = 'SKIPPED' AND scheduledAtWallMs > :nowMs")
+    suspend fun deleteFutureSkippedForAlarm(alarmId: Long, nowMs: Long)
+
+    @Query(
+        """
+        UPDATE alarm_events
+        SET alarmName = :alarmName,
+            taskType = :taskType,
+            presetId = :presetId,
+            intervalDays = :intervalDays
+        WHERE alarmId = :alarmId AND status = 'SKIPPED' AND scheduledDateIso = :scheduledDateIso AND scheduledAtWallMs > :nowMs
+        """
+    )
+    suspend fun updateFutureSkippedMeta(
+        alarmId: Long,
+        scheduledDateIso: String,
+        alarmName: String,
+        taskType: String,
+        presetId: Long?,
+        intervalDays: Int,
+        nowMs: Long,
+    ): Int
+}
+
+@Dao
+interface LifeTimerLogDao {
+    @Query(
+        """
+        SELECT
+            l.id,
+            l.runTaskId,
+            l.presetId,
+            COALESCE(p.name, l.presetName) AS presetName,
+            l.sourceAlarmId,
+            l.dateIso,
+            l.completedAtWallMs,
+            l.totalDurationSec,
+            l.completedSets
+        FROM life_timer_logs l
+        LEFT JOIN timer_presets p ON l.presetId = p.id
+        ORDER BY l.dateIso DESC, l.completedAtWallMs DESC
+        """
+    )
+    fun observeAll(): Flow<List<LifeTimerLogEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertIgnore(entity: LifeTimerLogEntity): Long
+
+    @Query("UPDATE life_timer_logs SET presetName = :presetName WHERE presetId = :presetId AND presetName != :presetName")
+    suspend fun updatePresetName(presetId: Long, presetName: String)
+
+    @Query("DELETE FROM life_timer_logs WHERE id = :id")
     suspend fun deleteById(id: Long)
 }

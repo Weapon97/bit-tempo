@@ -34,7 +34,7 @@ class AlarmScheduler(private val context: Context) {
 
     private fun scheduleInternal(alarmId: Long, triggerAtMillis: Long, isSnooze: Boolean): Boolean {
         if (!canScheduleExact()) return false
-        val triggerPi = buildTriggerPendingIntent(alarmId, isSnooze)
+        val triggerPi = buildTriggerPendingIntent(alarmId, isSnooze, triggerAtMillis)
         val showPi = PendingIntent.getActivity(
             context,
             requestCode(alarmId, isSnooze) + 500_000,
@@ -66,8 +66,8 @@ class AlarmScheduler(private val context: Context) {
         }
     }
 
-    private fun buildTriggerPendingIntent(alarmId: Long, isSnooze: Boolean): PendingIntent {
-        val intent = buildTriggerIntent(alarmId, isSnooze)
+    private fun buildTriggerPendingIntent(alarmId: Long, isSnooze: Boolean, triggerAtMillis: Long): PendingIntent {
+        val intent = buildTriggerIntent(alarmId, isSnooze, triggerAtMillis)
         return PendingIntent.getBroadcast(
             context,
             requestCode(alarmId, isSnooze),
@@ -76,11 +76,14 @@ class AlarmScheduler(private val context: Context) {
         )
     }
 
-    private fun buildTriggerIntent(alarmId: Long, isSnooze: Boolean): Intent =
+    private fun buildTriggerIntent(alarmId: Long, isSnooze: Boolean, scheduledAtMillis: Long = -1L): Intent =
         Intent(context, AlarmReceiver::class.java).apply {
             action = if (isSnooze) AlarmReceiver.ACTION_SNOOZE_TRIGGER else AlarmReceiver.ACTION_ALARM_TRIGGER
             putExtra(AlarmReceiver.EXTRA_ALARM_ID, alarmId)
             putExtra(AlarmReceiver.EXTRA_IS_SNOOZE, isSnooze)
+            if (scheduledAtMillis > 0L) {
+                putExtra(AlarmReceiver.EXTRA_SCHEDULED_AT_MS, scheduledAtMillis)
+            }
         }
 
     private fun requestCode(alarmId: Long, isSnooze: Boolean): Int {

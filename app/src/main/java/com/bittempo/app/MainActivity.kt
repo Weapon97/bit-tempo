@@ -38,7 +38,9 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.bittempo.app.data.prefs.AppSettings
 import com.bittempo.app.data.repository.SaveAlarmResult
 import com.bittempo.app.domain.alarm.AlarmScheduleCalculator
+import com.bittempo.app.domain.calendar.WorkoutFilter
 import com.bittempo.app.domain.model.BottomTab
+import com.bittempo.app.domain.model.CalendarScene
 import com.bittempo.app.domain.model.TaskType
 import com.bittempo.app.domain.model.TimerPreset
 import com.bittempo.app.system.AlarmRingingService
@@ -47,7 +49,7 @@ import com.bittempo.app.ui.alarms.AlarmDraft
 import com.bittempo.app.ui.alarms.AlarmEditorScreen
 import com.bittempo.app.ui.alarms.AlarmListScreen
 import com.bittempo.app.ui.alarms.AlarmRingingActivity
-import com.bittempo.app.ui.calendar.WorkoutCalendarScreen
+import com.bittempo.app.ui.calendar.CalendarScreen
 import com.bittempo.app.ui.components.SlimBottomBar
 import com.bittempo.app.ui.components.TimerConflictDialog
 import com.bittempo.app.ui.settings.AlarmPermissionsSheet
@@ -58,6 +60,7 @@ import com.bittempo.app.ui.timers.TimerExecutionScreen
 import com.bittempo.app.ui.timers.TimerListScreen
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import java.time.LocalDate
 
 private enum class PermissionEntry { MANUAL, FIRST_ALARM }
 
@@ -120,11 +123,19 @@ private fun BitTempoRoot(
     val alarms by app.repository.alarmsFlow.collectAsState(initial = emptyList())
     val presets by app.repository.presetsFlow.collectAsState(initial = emptyList())
     val workoutLogs by app.repository.workoutLogsFlow.collectAsState(initial = emptyList())
+    val alarmEvents by app.repository.alarmEventsFlow.collectAsState(initial = emptyList())
+    val lifeTimerLogs by app.repository.lifeTimerLogsFlow.collectAsState(initial = emptyList())
     val runtimeTimerState by app.timerController.state.collectAsState()
 
     val presetsById = remember(presets) { presets.associateBy { it.id } }
 
     var selectedTab by remember { mutableStateOf(BottomTab.ALARMS) }
+    var selectedCalendarScene by remember { mutableStateOf(CalendarScene.ALL) }
+    var calendarSelectedDateIso by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
+    var calendarPreferredDay by rememberSaveable { mutableIntStateOf(LocalDate.now().dayOfMonth) }
+    var calendarFilterPresetId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var calendarFilterPresetName by rememberSaveable { mutableStateOf<String?>(null) }
+    var calendarFilterLabel by rememberSaveable { mutableStateOf("全部训练") }
     var initializedTab by remember { mutableStateOf(false) }
     var backStack by remember { mutableStateOf<List<Screen>>(listOf(Screen.MainTabs)) }
     var alarmDraft by remember { mutableStateOf(AlarmDraft()) }
@@ -183,15 +194,20 @@ private fun BitTempoRoot(
         } else {
             "提醒已保存，但未能安排响铃，请检查闹钟权限"
         }
-        val host = if (selectedTab == BottomTab.TIMERS) timerSnackbarHostState else alarmSnackbarHostState
+        val host = when (selectedTab) {
+            BottomTab.TIMERS -> timerSnackbarHostState
+            BottomTab.CALENDAR -> calendarSnackbarHostState
+            else -> alarmSnackbarHostState
+        }
         host.showSnackbar(message)
     }
 
-    // Restore last used bottom tab once on startup
+    // Restore last used bottom tab & calendar scene once on startup
     LaunchedEffect(Unit) {
         if (!initializedTab) {
             val initial = app.settingsRepository.settingsFlow.first()
             selectedTab = initial.lastTab
+            selectedCalendarScene = initial.lastCalendarScene
             initializedTab = true
         }
     }
@@ -359,38 +375,71 @@ private fun BitTempoRoot(
                                 },
                             )
 
-                            BottomTab.CALENDAR -> WorkoutCalendarScreen(
-                                workoutLogs = workoutLogs,
-                                presets = presets,
-                                alarms = alarms,
-                                use24Hour = settings.use24Hour,
-                                runtimeTimerState = runtimeTimerState,
-                                snackbarHostState = calendarSnackbarHostState,
-                                onAddManualLog = { log ->
-                                    scope.launch {
-                                        app.repository.addWorkoutLog(log)
-                                        calendarSnackbarHostState.showSnackbar("已记录「${log.presetName}」补卡")
-                                    }
-                                },
-                                onDeleteLog = { id ->
-                                    scope.launch {
-                                        app.repository.deleteWorkoutLog(id)
-                                        calendarSnackbarHostState.showSnackbar("已删除训练记录")
-                                    }
-                                },
-                                onCreateWorkoutPreset = {
-                                    pushScreen(
-                                        Screen.TimerEditor(
-                                            presetId = null,
-                                            fromPicker = false,
-                                            initialTaskType = TaskType.WORKOUT,
+                            BottomTab.CALENDAR -> {
+                                val selectedCalendarDate = runCatching { LocalDate.parse(calendarSelectedDateIso) }
+                                    .getOrElse { LocalDate.now() }
+                                val selectedCalendarFilter = WorkoutFilter(
+                                    presetId = calendarFilterPresetId,
+                                    presetName = calendarFilterPresetName,
+                                    label = calendarFilterLabel,
+                                )
+                                CalendarScreen(
+                                    scene = selectedCalendarScene,
+                                    selectedDate = selectedCalendarDate,
+                                    preferredDayOfMonth = calendarPreferredDay,
+                                    selectedWorkoutFilter = selectedCalendarFilter,
+                                    workoutLogs = workoutLogs,
+                                    alarmEvents = alarmEvents,
+                                    lifeTimerLogs = lifeTimerLogs,
+                                    presets = presets,
+                                    alarms = alarms,
+                                    use24Hour = settings.use24Hour,
+                                    runtimeTimerState = runtimeTimerState,
+                                    snackbarHostState = calendarSnackbarHostState,
+                                    onSelectScene = { nextScene ->
+                                        selectedCalendarScene = nextScene
+                                        scope.launch { app.settingsRepository.setLastCalendarScene(nextScene) }
+                                    },
+                                    onSelectDate = { date, preferredDay ->
+                                        calendarSelectedDateIso = date.toString()
+                                        calendarPreferredDay = preferredDay
+                                    },
+                                    onSelectWorkoutFilter = { filter ->
+                                        calendarFilterPresetId = filter.presetId
+                                        calendarFilterPresetName = filter.presetName
+                                        calendarFilterLabel = filter.label
+                                    },
+                                    onOpenAlarmEditor = { alarmId ->
+                                        val found = alarms.firstOrNull { it.id == alarmId } ?: return@CalendarScreen
+                                        alarmDraft = AlarmDraft.fromDomain(found)
+                                        pushScreen(Screen.AlarmEditor)
+                                    },
+                                    onAddManualLog = { log ->
+                                        scope.launch {
+                                            app.repository.addWorkoutLog(log)
+                                            calendarSnackbarHostState.showSnackbar("已记录「${log.presetName}」")
+                                        }
+                                    },
+                                    onDeleteLog = { id ->
+                                        scope.launch {
+                                            app.repository.deleteWorkoutLog(id)
+                                            calendarSnackbarHostState.showSnackbar("已删除训练记录")
+                                        }
+                                    },
+                                    onCreateWorkoutPreset = {
+                                        pushScreen(
+                                            Screen.TimerEditor(
+                                                presetId = null,
+                                                fromPicker = false,
+                                                initialTaskType = TaskType.WORKOUT,
+                                            )
                                         )
-                                    )
-                                },
-                                onReturnToActiveTimer = {
-                                    pushScreen(Screen.TimerExecution)
-                                },
-                            )
+                                    },
+                                    onReturnToActiveTimer = {
+                                        pushScreen(Screen.TimerExecution)
+                                    },
+                                )
+                            }
 
                             BottomTab.SETTINGS -> SettingsScreen(
                                 settings = settings,
@@ -482,6 +531,9 @@ private fun BitTempoRoot(
                     },
                     onCompleteFreeRepsSet = {
                         app.timerController.completeCurrentSet()
+                    },
+                    onSelectWorkoutFeedback = { feedback ->
+                        app.timerController.setWorkoutFeedback(runtimeTimerState.taskId, feedback)
                     },
                     onApplyWorkoutFeedback = { updatedPreset, postponeAlarmIds, feedback, message ->
                         if (app.timerController.confirmWorkout(runtimeTimerState.taskId, feedback)) {

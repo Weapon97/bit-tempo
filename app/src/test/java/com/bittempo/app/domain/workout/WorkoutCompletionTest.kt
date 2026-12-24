@@ -29,10 +29,19 @@ class WorkoutCompletionTest {
     fun onlyFinishedWorkoutsCreateLogs() {
         val running = start(timed)
         assertNull(running.completedWorkout(midnight))
+        assertNull(running.completedLifeTimer(midnight))
         assertNull(TimerEngineMath.pause(running, 5000).state.completedWorkout(midnight))
         val ordinary = TimerEngineMath.tick(start(timed.copy(taskType = TaskType.LIFE)), 10_000).state
         assertNull(ordinary.completedWorkout(midnight))
         assertFalse(ordinary.hasTimerEntry)
+
+        val lifeLog = requireNotNull(ordinary.completedLifeTimer(midnight, zone))
+        assertEquals(LocalDate.of(2026, 12, 24), lifeLog.date)
+        assertEquals(42L, lifeLog.presetId)
+        assertEquals("悬垂", lifeLog.presetName)
+        assertEquals(10L, lifeLog.totalDurationSec)
+        assertEquals(1, lifeLog.completedSets)
+        assertTrue(lifeLog.runTaskId.isNotBlank())
     }
 
     @Test

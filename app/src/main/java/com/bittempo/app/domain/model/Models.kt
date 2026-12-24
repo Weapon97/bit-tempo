@@ -35,6 +35,35 @@ enum class BottomTab(val route: String, val label: String) {
     }
 }
 
+enum class CalendarScene(val key: String, val label: String) {
+    ALL("all", "全部"),
+    LIFE("life", "生活"),
+    WORKOUT("workout", "运动");
+
+    companion object {
+        fun fromKey(key: String?): CalendarScene = entries.firstOrNull { it.key == key } ?: ALL
+    }
+}
+
+enum class DurationSource {
+    MEASURED,
+    ESTIMATED,
+    UNKNOWN;
+
+    companion object {
+        fun fromName(value: String?): DurationSource = entries.firstOrNull { it.name == value } ?: MEASURED
+    }
+}
+
+enum class AlarmEventStatus(val label: String) {
+    TRIGGERED("已提醒"),
+    SKIPPED("已跳过");
+
+    companion object {
+        fun fromName(value: String?): AlarmEventStatus = entries.firstOrNull { it.name == value } ?: TRIGGERED
+    }
+}
+
 enum class TaskType(val label: String) {
     LIFE("生活"),
     WORKOUT("运动");
@@ -283,6 +312,7 @@ data class TimerRuntimeState(
     val phaseStartElapsedMs: Long = 0L,
     val elapsedInPhaseMs: Long = 0L,
     val accumulatedActualWorkMs: Long = 0L,
+    val selectedFeedback: WorkoutFeedback? = null,
 ) {
     val effectivePhase: TimerPhase
         get() = if (phase == TimerPhase.PAUSED) (pausedFromPhase ?: TimerPhase.WORK) else phase
@@ -307,6 +337,42 @@ data class WorkoutLog(
     val totalDurationSec: Long = 0L,
     val feedback: WorkoutFeedback? = null,
     val isManual: Boolean = false,
+    val durationSource: DurationSource = if (isManual) {
+        if (totalDurationSec > 0L) DurationSource.ESTIMATED else DurationSource.UNKNOWN
+    } else if (totalDurationSec > 0L) {
+        DurationSource.MEASURED
+    } else {
+        DurationSource.UNKNOWN
+    },
+    val hasRecordedTime: Boolean = true,
+)
+
+data class AlarmEvent(
+    val id: Long = 0L,
+    val eventKey: String,
+    val alarmId: Long?,
+    val presetId: Long?,
+    val alarmName: String,
+    val taskType: TaskType,
+    val status: AlarmEventStatus,
+    val isSnooze: Boolean = false,
+    val scheduledDate: LocalDate,
+    val scheduledAtWallMs: Long,
+    val occurredAtWallMs: Long,
+    val date: LocalDate,
+    val intervalDays: Int = 1,
+)
+
+data class LifeTimerLog(
+    val id: Long = 0L,
+    val runTaskId: String,
+    val presetId: Long?,
+    val presetName: String,
+    val sourceAlarmId: Long?,
+    val date: LocalDate,
+    val completedAtWallMs: Long,
+    val totalDurationSec: Long,
+    val completedSets: Int = 1,
 )
 
 data class RingingAlarmItem(
