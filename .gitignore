@@ -2,6 +2,8 @@
 *.apk
 *.ap_
 *.aab
+*.jks
+*.keystore
 
 # Files for the ART/Dalvik VM
 *.dex
@@ -15,8 +17,9 @@ gen/
 out/
 release/
 
-# Gradle files
+# Gradle & Kotlin cache files
 .gradle/
+.kotlin/
 build/
 app/build/
 
