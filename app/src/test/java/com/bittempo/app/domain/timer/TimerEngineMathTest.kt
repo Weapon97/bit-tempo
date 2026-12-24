@@ -447,4 +447,174 @@ class TimerEngineMathTest {
         assertEquals("训练完成，干得漂亮", step.tempoSpeech)
         assertEquals(0L, TimerEngineMath.totalRemainingMs(step.state))
     }
+
+    @Test
+    fun recoverPersisted_expiredRunningWorkoutIsDiscardedInsteadOfFinishing() {
+        // Reproduces Dec 23 bug: 5-set workout killed during Set 1 REST, process reopened 23 minutes later.
+        val snap = barHangSnapshot(prepareSec = 5, workSec = 30, restSec = 60, sets = 5).copy(
+            taskType = TaskType.WORKOUT,
+        )
+        val wallStart = 1_700_000_000_000L
+        var step = TimerEngineMath.start(snap, nowElapsedMs = 100_000L, nowWallMs = wallStart)
+        step = TimerEngineMath.tick(step.state, 105_000L) // WORK set 1
+        step = TimerEngineMath.tick(step.state, 135_000L) // REST set 1 (ends at 195_000L)
+        assertEquals(TimerPhase.REST, step.state.phase)
+        assertEquals(1, step.state.completedSets)
+
+        val savedEndWall = wallStart + 35_000L + 60_000L
+        val recovered = TimerEngineMath.recoverPersisted(
+            restoredRaw = step.state,
+            savedPhaseEndElapsedMs = step.state.phaseEndElapsedMs,
+            savedPhaseEndWallMs = savedEndWall,
+            savedPhaseStartElapsedMs = step.state.phaseStartElapsedMs,
+            savedPhaseStartWallMs = wallStart + 35_000L,
+            nowElapsedMs = 135_000L + 23 * 60_000L,
+            nowWallMs = wallStart + 35_000L + 23 * 60_000L,
+        )
+        assertNull(recovered)
+    }
+
+    @Test
+    fun recoverPersisted_runningWorkoutSkippingUnstartedSetIsDiscarded() {
+        val snap = barHangSnapshot(prepareSec = 5, workSec = 30, restSec = 60, sets = 5).copy(
+            taskType = TaskType.WORKOUT,
+        )
+        val wallStart = 1_700_000_000_000L
+        var step = TimerEngineMath.start(snap, nowElapsedMs = 100_000L, nowWallMs = wallStart)
+        step = TimerEngineMath.tick(step.state, 105_000L)
+        step = TimerEngineMath.tick(step.state, 135_000L) // Set 1 REST (ends 195s, Set 2 WORK ends 225s)
+
+        val savedEndWall = wallStart + 95_000L
+        // Reopened 100s later (at 235s): Set 2 WORK completely elapsed while process was dead
+        val recovered = TimerEngineMath.recoverPersisted(
+            restoredRaw = step.state,
+            savedPhaseEndElapsedMs = step.state.phaseEndElapsedMs,
+            savedPhaseEndWallMs = savedEndWall,
+            savedPhaseStartElapsedMs = step.state.phaseStartElapsedMs,
+            savedPhaseStartWallMs = wallStart + 35_000L,
+            nowElapsedMs = 235_000L,
+            nowWallMs = wallStart + 135_000L,
+        )
+        assertNull(recovered)
+    }
+
+    @Test
+    fun recoverPersisted_shortInterruptionRestoresAsPausedWithRemainingTime() {
+        val snap = barHangSnapshot(prepareSec = 5, workSec = 30, restSec = 60, sets = 5).copy(
+            taskType = TaskType.WORKOUT,
+        )
+        val wallStart = 1_700_000_000_000L
+        var step = TimerEngineMath.start(snap, nowElapsedMs = 100_000L, nowWallMs = wallStart)
+        step = TimerEngineMath.tick(step.state, 105_000L)
+        step = TimerEngineMath.tick(step.state, 135_000L) // Set 1 REST (60s)
+
+        val savedEndWall = wallStart + 95_000L
+        // Process restarts 20s later -> 40s left in Set 1 REST, restored as PAUSED
+        val recovered = requireNotNull(
+            TimerEngineMath.recoverPersisted(
+                restoredRaw = step.state,
+                savedPhaseEndElapsedMs = step.state.phaseEndElapsedMs,
+                savedPhaseEndWallMs = savedEndWall,
+                savedPhaseStartElapsedMs = step.state.phaseStartElapsedMs,
+                savedPhaseStartWallMs = wallStart + 35_000L,
+                nowElapsedMs = 155_000L,
+                nowWallMs = wallStart + 55_000L,
+            )
+        )
+        assertEquals(TimerPhase.PAUSED, recovered.phase)
+        assertEquals(TimerPhase.REST, recovered.pausedFromPhase)
+        assertEquals(40_000L, recovered.remainingMs)
+        assertNull(recovered.pausedAtElapsedMs)
+
+        // Resuming continues cleanly from 40s remaining
+        val resumed = TimerEngineMath.resume(recovered, nowElapsedMs = 200_000L)
+        assertEquals(TimerPhase.REST, resumed.state.phase)
+        assertEquals(240_000L, resumed.state.phaseEndElapsedMs)
+    }
+
+    @Test
+    fun recoverPersisted_alreadyPausedTaskStaysPausedAcrossLongDelay() {
+        val snap = barHangSnapshot(prepareSec = 5, workSec = 30, restSec = 60, sets = 5).copy(
+            taskType = TaskType.WORKOUT,
+        )
+        val wallStart = 1_700_000_000_000L
+        var step = TimerEngineMath.start(snap, nowElapsedMs = 100_000L, nowWallMs = wallStart)
+        step = TimerEngineMath.tick(step.state, 105_000L)
+        step = TimerEngineMath.tick(step.state, 135_000L) // Set 1 REST
+        val paused = TimerEngineMath.pause(step.state, 137_000L).state.copy(pausedAtElapsedMs = null)
+
+        // Reopened 21 hours later -> remains PAUSED with exact 58s remaining
+        val recovered = requireNotNull(
+            TimerEngineMath.recoverPersisted(
+                restoredRaw = paused,
+                savedPhaseEndElapsedMs = paused.phaseEndElapsedMs,
+                savedPhaseEndWallMs = wallStart + 95_000L,
+                savedPhaseStartElapsedMs = paused.phaseStartElapsedMs,
+                savedPhaseStartWallMs = wallStart + 35_000L,
+                nowElapsedMs = 137_000L + 21 * 3_600_000L,
+                nowWallMs = wallStart + 37_000L + 21 * 3_600_000L,
+            )
+        )
+        assertEquals(TimerPhase.PAUSED, recovered.phase)
+        assertEquals(TimerPhase.REST, recovered.pausedFromPhase)
+        assertEquals(58_000L, recovered.remainingMs)
+    }
+
+    @Test
+    fun recoverPersisted_postRebootWallClockFallbackDiscardsExpiredTimer() {
+        val snap = barHangSnapshot(prepareSec = 0, workSec = 60, restSec = 0, sets = 1).copy(
+            taskType = TaskType.WORKOUT,
+        )
+        val wallStart = 1_700_000_000_000L
+        // Before reboot: uptime 60s, phase ends at monotonic 120s
+        val started = TimerEngineMath.start(snap, nowElapsedMs = 60_000L, nowWallMs = wallStart).state
+        // Phone rebooted (took 90s), new uptime is 80s (so monotonic 80s < 120s, but wall time is +170s!)
+        val recovered = TimerEngineMath.recoverPersisted(
+            restoredRaw = started,
+            savedPhaseEndElapsedMs = started.phaseEndElapsedMs,
+            savedPhaseEndWallMs = wallStart + 60_000L,
+            savedPhaseStartElapsedMs = started.phaseStartElapsedMs,
+            savedPhaseStartWallMs = wallStart,
+            nowElapsedMs = 80_000L,
+            nowWallMs = wallStart + 170_000L,
+        )
+        assertNull(recovered)
+    }
+
+    @Test
+    fun recoverPersisted_freeRepsWorkRestoresAsPaused() {
+        val snap = TimerRunSnapshot(
+            presetId = 10,
+            presetName = "自由引体",
+            sourceAlarmId = null,
+            prepareSec = 0,
+            workSec = 30,
+            restSec = 60,
+            sets = 3,
+            soundEnabled = true,
+            vibrationEnabled = true,
+            countdownEnabled = true,
+            keepScreenOn = true,
+            taskType = TaskType.WORKOUT,
+            exerciseMode = ExerciseMode.REPS,
+            targetReps = 8,
+            tempoEnabled = false,
+        )
+        val wallStart = 1_700_000_000_000L
+        val started = TimerEngineMath.start(snap, nowElapsedMs = 50_000L, nowWallMs = wallStart).state
+        val recovered = requireNotNull(
+            TimerEngineMath.recoverPersisted(
+                restoredRaw = started,
+                savedPhaseEndElapsedMs = 0L,
+                savedPhaseEndWallMs = wallStart,
+                savedPhaseStartElapsedMs = 50_000L,
+                savedPhaseStartWallMs = wallStart,
+                nowElapsedMs = 65_000L,
+                nowWallMs = wallStart + 15_000L,
+            )
+        )
+        assertEquals(TimerPhase.PAUSED, recovered.phase)
+        assertEquals(TimerPhase.WORK, recovered.pausedFromPhase)
+        assertEquals(15_000L, recovered.elapsedInPhaseMs)
+    }
 }

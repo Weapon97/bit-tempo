@@ -209,59 +209,47 @@ class TimerEngineController(
 
     /**
      * Restores persisted active/paused timer snapshot after process death without
-     * restarting from scratch or replaying expired cues (PRD Section 6).
+     * restarting from scratch, replaying expired cues, auto-starting a foreground service
+     * from background broadcasts, or fabricating completed workout logs for expired timers.
      */
     fun restorePersistedTaskIfAny() {
-        scope.launch {
-            val saved = repository.loadActiveTimerState() ?: return@launch
-            if (_state.value.phase != TimerPhase.IDLE) return@launch
-            val restoredRaw = saved.toRuntimeState()
-            if (restoredRaw.snapshot == null) {
-                repository.clearActiveTimerState()
-                return@launch
-            }
+        enqueueWrite {
+            if (_state.value.phase != TimerPhase.IDLE) return@enqueueWrite
+            val saved = repository.loadActiveTimerState() ?: return@enqueueWrite
             val nowElapsed = SystemClock.elapsedRealtime()
             val nowWall = System.currentTimeMillis()
-
-            if (restoredRaw.phase == TimerPhase.PAUSED) {
-                synchronized(lock) {
-                    if (_state.value.phase == TimerPhase.IDLE) {
-                        _state.value = restoredRaw
-                    }
-                }
-                return@launch
-            }
-
-            if (restoredRaw.phase.isRunning) {
-                val isFreeWork = restoredRaw.phase == TimerPhase.WORK && restoredRaw.snapshot.isFreeRepsMode
-                val adjusted = if (isFreeWork) {
-                    val startElapsed = if (saved.phaseStartElapsedMs in 1..nowElapsed) {
-                        saved.phaseStartElapsedMs
-                    } else {
-                        val elapsedWall = (nowWall - saved.phaseStartWallMs).coerceAtLeast(0L)
-                        nowElapsed - elapsedWall
-                    }
-                    restoredRaw.copy(phaseStartElapsedMs = startElapsed)
+            val recovered = TimerEngineMath.recoverPersisted(
+                restoredRaw = saved.toRuntimeState(),
+                savedPhaseEndElapsedMs = saved.phaseEndElapsedMs,
+                savedPhaseEndWallMs = saved.phaseEndWallMs,
+                savedPhaseStartElapsedMs = saved.phaseStartElapsedMs,
+                savedPhaseStartWallMs = saved.phaseStartWallMs,
+                nowElapsedMs = nowElapsed,
+                nowWallMs = nowWall,
+            )
+            val accepted = synchronized(lock) {
+                if (_state.value.phase != TimerPhase.IDLE) return@enqueueWrite
+                if (recovered != null) {
+                    _state.value = recovered
+                    true
                 } else {
-                    // Handle both same-boot recovery (exact monotonic) and post-reboot recovery (wall fallback)
-                    val adjustedEndElapsed = if (saved.phaseEndElapsedMs <= nowElapsed + 86_400_000L * 2 &&
-                        nowElapsed >= (saved.phaseEndElapsedMs - saved.phaseDurationMs - 10_000L)
-                    ) {
-                        saved.phaseEndElapsedMs
-                    } else {
-                        nowElapsed + (saved.phaseEndWallMs - nowWall)
+                    false
+                }
+            }
+            if (accepted && recovered != null) {
+                val changed = saved.phase != recovered.phase.name ||
+                    saved.pausedFromPhase != recovered.pausedFromPhase?.name ||
+                    saved.currentSet != recovered.currentSet ||
+                    saved.completedSets != recovered.completedSets ||
+                    saved.remainingMs != recovered.remainingMs ||
+                    saved.elapsedInPhaseMs != recovered.elapsedInPhaseMs
+                if (changed) {
+                    ActiveTimerStateEntity.fromRuntimeState(recovered, nowElapsed, nowWall)?.let {
+                        repository.saveActiveTimerState(it)
                     }
-                    restoredRaw.copy(phaseEndElapsedMs = adjustedEndElapsed)
                 }
-                val settled = TimerEngineMath.tick(adjusted, nowElapsed)
-                synchronized(lock) {
-                    if (_state.value.phase != TimerPhase.IDLE) return@launch
-                    _state.value = settled.state
-                }
-                persistStateAsync(settled.state, nowElapsed, nowWall)
-                if (settled.state.phase.isRunning) {
-                    ensureForegroundServiceRunning()
-                }
+            } else {
+                repository.clearActiveTimerState()
             }
         }
     }
@@ -301,7 +289,7 @@ class TimerEngineController(
         val intent = Intent(context, TimerForegroundService::class.java).apply {
             action = TimerForegroundService.ACTION_START_OR_SYNC
         }
-        ContextCompat.startForegroundService(context, intent)
+        runCatching { ContextCompat.startForegroundService(context, intent) }
     }
 
     private fun updateForegroundService() {

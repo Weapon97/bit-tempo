@@ -417,6 +417,77 @@ object TimerEngineMath {
     }
 
     /**
+     * Computes the recovered runtime state after the app process was terminated and restarted.
+     *
+     * - Already-paused tasks stay paused as-is (when pausedFromPhase is valid).
+     * - Running tasks that expired or skipped an unstarted work set while the process was dead
+     *   return null so callers discard the stale row instead of fast-forwarding to FINISHED and
+     *   fabricating a completed workout log.
+     * - Running tasks still in progress are settled to [nowElapsedMs] and restored as PAUSED so
+     *   they never silently run in the background or fail Android 12+ foreground-service checks
+     *   when the process is woken by system broadcasts (e.g. MY_PACKAGE_REPLACED / BOOT_COMPLETED).
+     */
+    fun recoverPersisted(
+        restoredRaw: TimerRuntimeState,
+        savedPhaseEndElapsedMs: Long,
+        savedPhaseEndWallMs: Long,
+        savedPhaseStartElapsedMs: Long,
+        savedPhaseStartWallMs: Long,
+        nowElapsedMs: Long,
+        nowWallMs: Long,
+    ): TimerRuntimeState? {
+        val snapshot = restoredRaw.snapshot ?: return null
+        if (restoredRaw.phase == TimerPhase.PAUSED) {
+            return if (restoredRaw.pausedFromPhase != null) restoredRaw else null
+        }
+        if (!restoredRaw.phase.isRunning) {
+            return null
+        }
+
+        val isFreeWork = restoredRaw.phase == TimerPhase.WORK && snapshot.isFreeRepsMode
+        val adjusted = if (isFreeWork) {
+            val wallElapsed = (nowWallMs - savedPhaseStartWallMs).coerceAtLeast(0L)
+            val monotonicElapsed = nowElapsedMs - savedPhaseStartElapsedMs
+            val isSameBoot = savedPhaseStartElapsedMs in 1..nowElapsedMs &&
+                (wallElapsed - monotonicElapsed) <= 60_000L
+            val startElapsed = if (isSameBoot) {
+                savedPhaseStartElapsedMs
+            } else {
+                nowElapsedMs - wallElapsed
+            }
+            restoredRaw.copy(phaseStartElapsedMs = startElapsed)
+        } else {
+            val monotonicEndDelta = savedPhaseEndElapsedMs - nowElapsedMs
+            val wallEndDelta = savedPhaseEndWallMs - nowWallMs
+            val isSameBoot = savedPhaseEndElapsedMs > 0L &&
+                monotonicEndDelta <= restoredRaw.phaseDurationMs + 10_000L &&
+                nowElapsedMs >= savedPhaseEndElapsedMs - restoredRaw.phaseDurationMs - 10_000L &&
+                (monotonicEndDelta - wallEndDelta) <= 60_000L
+            val adjustedEndElapsed = if (isSameBoot) {
+                savedPhaseEndElapsedMs
+            } else {
+                nowElapsedMs + wallEndDelta
+            }
+            restoredRaw.copy(phaseEndElapsedMs = adjustedEndElapsed)
+        }
+
+        val settled = tick(adjusted, nowElapsedMs)
+        if (!settled.state.phase.isRunning) {
+            return null
+        }
+        val maxAllowedCompletedSets = restoredRaw.completedSets + if (restoredRaw.phase == TimerPhase.WORK) 1 else 0
+        if (settled.state.completedSets > maxAllowedCompletedSets) {
+            return null
+        }
+        val paused = pause(settled.state, nowElapsedMs).state
+        return if (paused.phase == TimerPhase.PAUSED) {
+            paused.copy(pausedAtElapsedMs = null)
+        } else {
+            null
+        }
+    }
+
+    /**
      * Completes the active free-reps WORK set and immediately starts the REST countdown
      * (or jumps to next WORK set / FINISHED when restSec == 0 or on the final set).
      */
