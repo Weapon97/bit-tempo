@@ -84,11 +84,33 @@ interface ActiveTimerStateDao {
 
 @Dao
 interface WorkoutLogDao {
-    @Query("SELECT * FROM workout_logs ORDER BY dateIso DESC, completedAtWallMs DESC")
+    @Query(
+        """
+        SELECT
+            w.id,
+            w.presetId,
+            COALESCE(p.name, w.presetName) AS presetName,
+            w.dateIso,
+            w.completedAtWallMs,
+            w.exerciseMode,
+            w.completedSets,
+            w.targetValue,
+            w.actualTotalReps,
+            w.totalDurationSec,
+            w.feedback,
+            w.isManual
+        FROM workout_logs w
+        LEFT JOIN timer_presets p ON w.presetId = p.id
+        ORDER BY w.dateIso DESC, w.completedAtWallMs DESC
+        """
+    )
     fun observeAll(): Flow<List<WorkoutLogEntity>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(entity: WorkoutLogEntity): Long
+
+    @Query("UPDATE workout_logs SET presetName = :presetName WHERE presetId = :presetId AND presetName != :presetName")
+    suspend fun updatePresetName(presetId: Long, presetName: String)
 
     @Query("UPDATE workout_logs SET actualTotalReps = :reps, feedback = COALESCE(:feedback, feedback) WHERE id = :id AND isManual = 0")
     suspend fun updateResult(id: Long, reps: Int?, feedback: String?)

@@ -342,7 +342,10 @@ class BitTempoRepository(
             lastUsedAt = existing?.lastUsedAt ?: preset.lastUsedAt,
         )
         return if (cleaned.id > 0L) {
-            presetDao.update(TimerPresetEntity.fromDomain(cleaned))
+            db.withTransaction {
+                presetDao.update(TimerPresetEntity.fromDomain(cleaned))
+                workoutLogDao.updatePresetName(cleaned.id, cleaned.name)
+            }
             cleaned.id
         } else {
             presetDao.insert(TimerPresetEntity.fromDomain(cleaned))
@@ -356,6 +359,9 @@ class BitTempoRepository(
     suspend fun deletePreset(presetId: Long) {
         val nowMs = System.currentTimeMillis()
         db.withTransaction {
+            presetDao.getById(presetId)?.let { existing ->
+                workoutLogDao.updatePresetName(presetId, existing.name)
+            }
             alarmDao.clearPresetLinks(presetId, nowMs)
             presetDao.deleteById(presetId)
         }
@@ -378,8 +384,9 @@ class BitTempoRepository(
     }
 
     suspend fun addWorkoutLog(log: WorkoutLog): Long {
+        val resolvedName = log.presetId?.let { presetDao.getById(it)?.name } ?: log.presetName
         val cleaned = log.copy(
-            presetName = log.presetName.trim().ifEmpty { "训练记录" }.take(30),
+            presetName = resolvedName.trim().ifEmpty { "训练记录" }.take(30),
             completedSets = log.completedSets.coerceAtLeast(1),
             targetValue = log.targetValue.coerceAtLeast(1),
             totalDurationSec = log.totalDurationSec.coerceAtLeast(0L),

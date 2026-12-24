@@ -158,20 +158,27 @@ fun WorkoutCalendarScreen(
         list
     }
 
-    val filteredLogs = remember(workoutLogs, selectedFilter) {
+    val effectiveFilter = remember(selectedFilter, filterOptions, presetsById) {
+        selectedFilter.presetId?.let { id ->
+            filterOptions.firstOrNull { it.presetId == id }
+                ?: presetsById[id]?.let { FilterOption(id, it.name, it.name) }
+        } ?: selectedFilter
+    }
+
+    val filteredLogs = remember(workoutLogs, effectiveFilter) {
         when {
-            selectedFilter.presetId != null -> workoutLogs.filter { it.presetId == selectedFilter.presetId }
-            selectedFilter.presetName != null -> workoutLogs.filter { it.presetName == selectedFilter.presetName }
+            effectiveFilter.presetId != null -> workoutLogs.filter { it.presetId == effectiveFilter.presetId }
+            effectiveFilter.presetName != null -> workoutLogs.filter { it.presetName == effectiveFilter.presetName }
             else -> workoutLogs
         }
     }
 
-    val filteredAlarms = remember(alarms, presetsById, selectedFilter) {
+    val filteredAlarms = remember(alarms, presetsById, effectiveFilter) {
         when {
-            selectedFilter.presetId != null -> alarms.filter {
-                it.enabled && it.timerPresetId == selectedFilter.presetId
+            effectiveFilter.presetId != null -> alarms.filter {
+                it.enabled && it.timerPresetId == effectiveFilter.presetId
             }
-            selectedFilter.presetName != null -> emptyList()
+            effectiveFilter.presetName != null -> emptyList()
             else -> alarms.filter {
                 it.enabled && it.effectiveTaskType(presetsById[it.timerPresetId]) == TaskType.WORKOUT
             }
@@ -207,9 +214,9 @@ fun WorkoutCalendarScreen(
         logsByDate[selectedDate].orEmpty().sortedByDescending { it.completedAtWallMs }
     }
 
-    val isSingleExerciseSelected = selectedFilter.presetId != null || selectedFilter.presetName != null
-    val selectedPreset = remember(workoutPresets, selectedFilter) {
-        selectedFilter.presetId?.let { id -> workoutPresets.firstOrNull { it.id == id } }
+    val isSingleExerciseSelected = effectiveFilter.presetId != null || effectiveFilter.presetName != null
+    val selectedPreset = remember(workoutPresets, effectiveFilter) {
+        effectiveFilter.presetId?.let { id -> workoutPresets.firstOrNull { it.id == id } }
     }
     val trendPoints = remember(filteredLogs, isSingleExerciseSelected) {
         if (isSingleExerciseSelected) WorkoutCalendarCalculator.computeTrendPoints(filteredLogs, maxPoints = 12)
@@ -235,10 +242,10 @@ fun WorkoutCalendarScreen(
             item {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("训练日历", fontSize = 23.sp, fontWeight = FontWeight.SemiBold)
-                    if (filterOptions.size > 1 || selectedFilter.presetId != null || selectedFilter.presetName != null) {
+                    if (filterOptions.size > 1 || effectiveFilter.presetId != null || effectiveFilter.presetName != null) {
                         Box(Modifier.weight(1f)) {
                             TextButton(onClick = { showFilterMenu = true }, modifier = Modifier.align(Alignment.CenterEnd)) {
-                                Text(selectedFilter.label, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(effectiveFilter.label, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Icon(Icons.Default.KeyboardArrowDown, "筛选动作", Modifier.size(18.dp))
                             }
                             DropdownMenu(showFilterMenu, onDismissRequest = { showFilterMenu = false }) {
@@ -346,7 +353,7 @@ fun WorkoutCalendarScreen(
         ) {
             val isReps = (selectedPreset?.exerciseMode ?: filteredLogs.firstOrNull()?.exerciseMode) == ExerciseMode.REPS
             ProgressionTrendCard(
-                title = "${selectedFilter.label} · 目标变化", points = trendPoints,
+                title = "${effectiveFilter.label} · 目标变化", points = trendPoints,
                 unit = if (isReps) "次" else "秒",
             )
         }
