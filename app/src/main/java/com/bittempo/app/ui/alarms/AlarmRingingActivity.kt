@@ -54,6 +54,7 @@ import com.bittempo.app.system.AlarmRingingService
 import com.bittempo.app.ui.components.TimerConflictDialog
 import com.bittempo.app.ui.theme.BitTempoTheme
 import com.bittempo.app.ui.theme.BrandColors
+import kotlinx.coroutines.delay
 import java.time.LocalDate
 import java.time.format.TextStyle
 import java.util.Locale
@@ -73,15 +74,22 @@ class AlarmRingingActivity : ComponentActivity() {
             val settings by app.settingsRepository.settingsFlow.collectAsState(initial = null)
             val activeAlarms by AlarmRingingService.activeAlarmsFlow.collectAsState()
             val isRinging by AlarmRingingService.isRingingFlow.collectAsState()
+            val isTriggerPending by AlarmRingingService.isTriggerPendingFlow.collectAsState()
             val runtimeTimerState by app.timerController.state.collectAsState()
             var pendingConflict by remember { mutableStateOf<Pair<RingingAlarmItem, TimerPreset>?>(null) }
 
             var hasSeenAlarm by remember { mutableStateOf(activeAlarms.isNotEmpty()) }
-            LaunchedEffect(activeAlarms, isRinging) {
+            LaunchedEffect(activeAlarms, isRinging, isTriggerPending) {
                 if (activeAlarms.isNotEmpty()) {
                     hasSeenAlarm = true
-                } else if (hasSeenAlarm || !isRinging) {
+                } else if (!isTriggerPending && (hasSeenAlarm || !isRinging)) {
                     finish()
+                } else if (isTriggerPending) {
+                    // Guard against staying blank if service fails to deliver an active alarm
+                    delay(5_000L)
+                    if (AlarmRingingService.activeAlarmsFlow.value.isEmpty() && !AlarmRingingService.isRingingFlow.value) {
+                        finish()
+                    }
                 }
             }
 
@@ -158,6 +166,28 @@ class AlarmRingingActivity : ComponentActivity() {
         } else {
             openMain()
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        isShowing = true
+    }
+
+    override fun onStop() {
+        isShowing = false
+        super.onStop()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        mutedByVolumeKey.value = false
+    }
+
+    companion object {
+        @Volatile
+        var isShowing: Boolean = false
+            private set
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {

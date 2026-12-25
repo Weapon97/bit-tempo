@@ -1,10 +1,12 @@
 package com.bittempo.app.system
 
+import android.app.KeyguardManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.PowerManager
 import androidx.core.content.ContextCompat
+import com.bittempo.app.ui.alarms.AlarmRingingActivity
 
 class AlarmReceiver : BroadcastReceiver() {
 
@@ -35,6 +37,15 @@ class AlarmReceiver : BroadcastReceiver() {
                     acquire(10_000L)
                 }
                 try {
+                    val km = context.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
+                    val screenOffOrLocked = !pm.isInteractive || km.isKeyguardLocked
+                    val launchOverLockScreen = screenOffOrLocked &&
+                        PermissionStatusChecker.check(context).allowsLockScreenFallback
+
+                    if (launchOverLockScreen) {
+                        AlarmRingingService.markTriggerPending()
+                    }
+
                     val serviceIntent = Intent(context, AlarmRingingService::class.java).apply {
                         this.action = AlarmRingingService.ACTION_TRIGGER
                         putExtra(AlarmRingingService.EXTRA_ALARM_ID, alarmId)
@@ -44,6 +55,22 @@ class AlarmReceiver : BroadcastReceiver() {
                         }
                     }
                     ContextCompat.startForegroundService(context, serviceIntent)
+
+                    // Attempt synchronous Activity launch over lock screen when the user granted
+                    // overlay / background-popup permission (e.g. ColorOS / MIUI), while
+                    // AlarmRingingService also posts the fullScreenIntent notification and wakes
+                    // the screen as fallback.
+                    if (launchOverLockScreen) {
+                        val activityIntent = Intent(context, AlarmRingingActivity::class.java).apply {
+                            addFlags(
+                                Intent.FLAG_ACTIVITY_NEW_TASK or
+                                    Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                                    Intent.FLAG_ACTIVITY_NO_USER_ACTION
+                            )
+                        }
+                        runCatching { context.startActivity(activityIntent) }
+                    }
                 } finally {
                     runCatching { if (handoffLock.isHeld) handoffLock.release() }
                 }

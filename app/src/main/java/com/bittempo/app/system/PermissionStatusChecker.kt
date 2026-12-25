@@ -34,6 +34,7 @@ data class PermissionHealth(
     val fullScreenAccess: Boolean?,
     val backgroundRestricted: Boolean,
     val ignoringBatteryOptimizations: Boolean,
+    val canDrawOverlays: Boolean = false,
 ) {
     val canScheduleExactAlarms: Boolean get() = exactAlarmAccess != false
     val allowsLockScreenFallback: Boolean
@@ -76,6 +77,7 @@ object PermissionStatusChecker {
             fullScreenAccess = canFullScreen,
             backgroundRestricted = restricted,
             ignoringBatteryOptimizations = pm.isIgnoringBatteryOptimizations(context.packageName),
+            canDrawOverlays = Settings.canDrawOverlays(context),
         )
     }
 
@@ -118,26 +120,59 @@ object PermissionStatusChecker {
         startSafely(context, Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
     }
 
+    fun openOverlaySettings(context: Context) {
+        val intent = Intent(
+            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+            Uri.parse("package:${context.packageName}"),
+        )
+        startSafely(context, intent)
+    }
+
     val isXiaomi: Boolean
         get() = listOf(Build.MANUFACTURER, Build.BRAND).any {
             it.equals("Xiaomi", true) || it.equals("Redmi", true) || it.equals("POCO", true)
         }
 
+    val isOppoFamily: Boolean
+        get() = listOf(Build.MANUFACTURER, Build.BRAND).any {
+            it.equals("OPPO", true) || it.equals("realme", true) || it.equals("OnePlus", true)
+        }
+
     fun openManufacturerPermissions(context: Context) {
-        if (!isXiaomi) return openAppDetails(context)
-        val editor = Intent("miui.intent.action.APP_PERM_EDITOR")
-            .setPackage("com.miui.securitycenter")
-            .putExtra("extra_pkgname", context.packageName)
-        startSafely(context, editor)
+        if (isXiaomi) {
+            val editor = Intent("miui.intent.action.APP_PERM_EDITOR")
+                .setPackage("com.miui.securitycenter")
+                .putExtra("extra_pkgname", context.packageName)
+            startSafely(context, editor)
+        } else if (isOppoFamily) {
+            openOverlaySettings(context)
+        } else {
+            openAppDetails(context)
+        }
     }
 
     fun openAutoStart(context: Context) {
-        if (!isXiaomi) return openAppDetails(context)
-        val autoStart = Intent().setClassName(
-            "com.miui.securitycenter",
-            "com.miui.permcenter.autostart.AutoStartManagementActivity",
-        )
-        startSafely(context, autoStart)
+        when {
+            isXiaomi -> {
+                val autoStart = Intent().setClassName(
+                    "com.miui.securitycenter",
+                    "com.miui.permcenter.autostart.AutoStartManagementActivity",
+                )
+                startSafely(context, autoStart)
+            }
+            isOppoFamily -> {
+                val colorOs = Intent().setClassName(
+                    "com.coloros.safecenter",
+                    "com.coloros.safecenter.permission.startup.StartupAppListActivity",
+                )
+                val oplus = Intent().setClassName(
+                    "com.oplus.safecenter",
+                    "com.oplus.safecenter.permission.startup.StartupAppListActivity",
+                )
+                startSafely(context, colorOs, oplus)
+            }
+            else -> openAppDetails(context)
+        }
     }
 
     fun openAppDetails(context: Context) = startSafely(context)

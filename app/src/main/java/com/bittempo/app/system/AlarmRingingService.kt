@@ -38,6 +38,7 @@ class AlarmRingingService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var mediaPlayer: MediaPlayer? = null
     private var wakeLock: PowerManager.WakeLock? = null
+    private var screenWakeLock: PowerManager.WakeLock? = null
     private var autoStopJob: Job? = null
     private var audioMuted = false
 
@@ -58,19 +59,13 @@ class AlarmRingingService : Service() {
                 val alarmId = intent.getLongExtra(EXTRA_ALARM_ID, -1L)
                 val isSnooze = intent.getBooleanExtra(EXTRA_IS_SNOOZE, false)
                 val scheduledAtMs = intent.getLongExtra(EXTRA_SCHEDULED_AT_MS, -1L)
-                // Promote to foreground immediately to satisfy Android 8+ SLA WITHOUT firing a premature
-                // fullScreenIntent while Room is still loading the alarm payload.
-                if (_activeAlarms.value.isEmpty()) {
-                    startForegroundCompat(
-                        NotificationChannels.NOTIF_ID_ALARM_PREPARING,
-                        buildPreparingNotification(),
-                    )
-                } else {
-                    startForegroundCompat(
-                        NotificationChannels.NOTIF_ID_ALARM_RINGING,
-                        buildNotification(_activeAlarms.value.firstOrNull()),
-                    )
-                }
+                // Keep the foreground service anchored on the low-priority channel (like ColorOS
+                // system clock), and post the interruptive fullScreenIntent alert separately via
+                // NotificationManager.notify() once Room loads the alarm payload.
+                startForegroundCompat(
+                    NotificationChannels.NOTIF_ID_ALARM_PREPARING,
+                    buildPreparingNotification(),
+                )
                 if (alarmId > 0L) {
                     serviceScope.launch { handleTrigger(alarmId, isSnooze, scheduledAtMs) }
                 } else if (_activeAlarms.value.isEmpty()) {
@@ -99,6 +94,7 @@ class AlarmRingingService : Service() {
         val settings = app.settingsRepository.getSnapshot()
         val item = app.repository.onAlarmTriggered(alarmId, isSnooze, settings.use24Hour, scheduledAtMs)
         if (item == null) {
+            _isTriggerPending.value = false
             if (_activeAlarms.value.isEmpty()) stopSelfSafely()
             return
         }
@@ -107,17 +103,19 @@ class AlarmRingingService : Service() {
         val updated = current + item
         _activeAlarms.value = updated
         _isRinging.value = true
+        _isTriggerPending.value = false
 
         acquireWakeLock(settings.alarmAutoStopMinutes)
 
-        // Let SystemUI see the original screen state. The ringing activity turns the
-        // screen on; waking it here can turn a full-screen alarm into a banner.
-        startForegroundCompat(
+        // Post the high-priority fullScreenIntent alarm notification independently via
+        // NotificationManager.notify() (mFgServiceShown=false) while keeping the foreground service
+        // on NOTIF_ID_ALARM_PREPARING. This prevents Android 11 / ColorOS from suppressing the
+        // full-screen intent or heads-up banner on foreground-service notifications.
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        nm.notify(
             NotificationChannels.NOTIF_ID_ALARM_RINGING,
             buildNotification(updated.firstOrNull()),
         )
-        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        nm.cancel(NotificationChannels.NOTIF_ID_ALARM_PREPARING)
         if (current.isEmpty()) launchLockedScreenFallback()
 
         // Start a single audio/vibration stream if not already playing (PRD Section 6: multi-alarm single ringtone)
@@ -135,10 +133,14 @@ class AlarmRingingService : Service() {
     private fun launchLockedScreenFallback() {
         // Some OEMs allow a separate lock-screen launch. Never take over an
         // unlocked screen or override a disabled full-screen notification.
+        if (AlarmRingingActivity.isShowing) return
         val power = getSystemService(Context.POWER_SERVICE) as PowerManager
         val keyguard = getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
         if (power.isInteractive && !keyguard.isKeyguardLocked) return
         if (!PermissionStatusChecker.check(this).allowsLockScreenFallback) return
+        if (!power.isInteractive) {
+            wakeScreenBriefly(power)
+        }
         val activityIntent = Intent(this, AlarmRingingActivity::class.java).apply {
             addFlags(
                 Intent.FLAG_ACTIVITY_NEW_TASK or
@@ -221,7 +223,8 @@ class AlarmRingingService : Service() {
         if (remaining.isEmpty()) {
             stopSelfSafely()
         } else {
-            startForegroundCompat(
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.notify(
                 NotificationChannels.NOTIF_ID_ALARM_RINGING,
                 buildNotification(remaining.first()),
             )
@@ -275,7 +278,7 @@ class AlarmRingingService : Service() {
     private fun buildPreparingNotification(): Notification =
         NotificationCompat.Builder(this, NotificationChannels.ALARM_PREPARING)
             .setSmallIcon(R.drawable.ic_stat_bittempo)
-            .setContentTitle("闹钟正在触发…")
+            .setContentTitle("周期闹钟响铃中")
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setOngoing(true)
             .build()
@@ -366,7 +369,31 @@ class AlarmRingingService : Service() {
         }
     }
 
+    @Suppress("DEPRECATION")
+    private fun wakeScreenBriefly(pm: PowerManager) {
+        releaseScreenWakeLock()
+        runCatching {
+            screenWakeLock = pm.newWakeLock(
+                PowerManager.SCREEN_BRIGHT_WAKE_LOCK or
+                    PowerManager.ACQUIRE_CAUSES_WAKEUP or
+                    PowerManager.ON_AFTER_RELEASE,
+                "BitTempo:AlarmScreenWake",
+            ).apply {
+                setReferenceCounted(false)
+                acquire(5_000L)
+            }
+        }
+    }
+
+    private fun releaseScreenWakeLock() {
+        runCatching {
+            if (screenWakeLock?.isHeld == true) screenWakeLock?.release()
+        }
+        screenWakeLock = null
+    }
+
     private fun releaseWakeLock() {
+        releaseScreenWakeLock()
         runCatching {
             if (wakeLock?.isHeld == true) wakeLock?.release()
         }
@@ -379,6 +406,7 @@ class AlarmRingingService : Service() {
         stopVibration()
         releaseWakeLock()
         _isRinging.value = false
+        _isTriggerPending.value = false
         audioMuted = false
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.cancel(NotificationChannels.NOTIF_ID_ALARM_PREPARING)
@@ -393,6 +421,7 @@ class AlarmRingingService : Service() {
         stopVibration()
         releaseWakeLock()
         _isRinging.value = false
+        _isTriggerPending.value = false
         instance = null
         serviceScope.cancel()
         super.onDestroy()
@@ -412,6 +441,13 @@ class AlarmRingingService : Service() {
 
         private val _isRinging = MutableStateFlow(false)
         val isRingingFlow: StateFlow<Boolean> = _isRinging.asStateFlow()
+
+        private val _isTriggerPending = MutableStateFlow(false)
+        val isTriggerPendingFlow: StateFlow<Boolean> = _isTriggerPending.asStateFlow()
+
+        fun markTriggerPending() {
+            _isTriggerPending.value = true
+        }
 
         @Volatile
         private var instance: AlarmRingingService? = null
@@ -444,11 +480,16 @@ class AlarmRingingService : Service() {
         }
 
         fun snoozeAlarm(context: Context, alarmId: Long) {
+            val svc = instance
+            if (svc != null) {
+                svc.serviceScope.launch { svc.snoozeAlarmInternal(alarmId) }
+                return
+            }
             val intent = Intent(context, AlarmRingingService::class.java).apply {
                 action = ACTION_SNOOZE
                 putExtra(EXTRA_ALARM_ID, alarmId)
             }
-            context.startService(intent)
+            runCatching { context.startService(intent) }
         }
     }
 }

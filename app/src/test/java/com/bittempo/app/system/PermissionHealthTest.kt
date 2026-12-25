@@ -75,4 +75,11 @@ class PermissionHealthTest {
         assertNull(android11.alarmWarning)
         assertNotNull(android11.copy(backgroundRestricted = true).alarmWarning)
     }
+
+    @Test
+    fun missingOverlayPermissionDoesNotFabricateWarningOnAndroid11() {
+        assertNull(android11.copy(canDrawOverlays = false).alarmWarning)
+        assertNull(android11.copy(canDrawOverlays = true).alarmWarning)
+        assertTrue(android11.copy(canDrawOverlays = false).allowsLockScreenFallback)
+    }
 }

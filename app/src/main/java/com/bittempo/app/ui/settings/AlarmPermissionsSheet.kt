@@ -39,6 +39,7 @@ fun AlarmPermissionsSheet(
 ) {
     val context = LocalContext.current
     val xiaomi = PermissionStatusChecker.isXiaomi
+    val oppoFamily = PermissionStatusChecker.isOppoFamily
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -103,17 +104,35 @@ fun AlarmPermissionsSheet(
                 }
             }
 
-            SectionLabel(if (xiaomi) "小米 / Redmi · 需手动检查" else "手机系统设置 · 如无对应选项可跳过")
+            SectionLabel(
+                when {
+                    xiaomi -> "小米 / Redmi · 需手动检查"
+                    oppoFamily -> "OPPO / realme / 一加 · 需手动检查"
+                    else -> "手机系统设置 · 如无对应选项可跳过"
+                }
+            )
             PermissionRow(
                 "锁屏显示",
-                if (xiaomi) "在权限管理中允许「锁屏显示」" else "在通知设置中允许锁屏显示闹钟",
+                when {
+                    xiaomi -> "在权限管理中允许「锁屏显示」"
+                    oppoFamily -> "在「周期闹钟响铃」中允许锁屏通知和横幅通知"
+                    else -> "在通知设置中允许锁屏显示闹钟"
+                },
             ) {
-                if (xiaomi) PermissionStatusChecker.openManufacturerPermissions(context)
-                else PermissionStatusChecker.openNotificationSettings(context)
+                when {
+                    xiaomi -> PermissionStatusChecker.openManufacturerPermissions(context)
+                    oppoFamily -> PermissionStatusChecker.openRingingChannel(context)
+                    else -> PermissionStatusChecker.openNotificationSettings(context)
+                }
             }
             PermissionRow(
-                "后台弹出界面",
-                if (xiaomi) "在权限管理中允许「后台弹出界面」" else "如系统限制弹窗，请在应用权限中允许后台弹出",
+                title = if (oppoFamily) "悬浮窗（息屏弹出保障）" else "后台弹出界面",
+                subtitle = when {
+                    xiaomi -> "在权限管理中允许「后台弹出界面」"
+                    oppoFamily -> "ColorOS 会拦截第三方全屏通知，需开启悬浮窗才能息屏自动弹出响铃页"
+                    else -> "如系统限制弹窗，请在应用权限中允许后台弹出"
+                },
+                granted = if (oppoFamily) health.canDrawOverlays else null,
             ) { PermissionStatusChecker.openManufacturerPermissions(context) }
             PermissionRow("后台自启动", "重启后不响铃时，在自启动管理中允许 BitTempo") {
                 PermissionStatusChecker.openAutoStart(context)
